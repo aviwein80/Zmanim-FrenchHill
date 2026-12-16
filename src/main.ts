@@ -8,8 +8,8 @@ import { LocationLookup, LookupError, type SearchResult } from './lookup';
 import { loadSettings, parseSettings, saveSettings, withSetting, type Settings } from './settings';
 import { phaseTheme, skyPhase } from './sky';
 import { registerServiceWorker } from './sw-register';
-import { setBoardTimeZone, zonedParts } from './time';
-import { BoardUI } from './ui';
+import { nextTickDelay, setBoardTimeZone, zonedParts } from './time';
+import { BAR_STEPS, BoardUI } from './ui';
 import { WakeLockKeeper } from './wakelock';
 import { WeatherService } from './weather';
 import { DayCache, getBoardState, getSolarWindow, makePlace, zmanProgress, type BoardState } from './zmanim';
@@ -46,6 +46,7 @@ let searchResults: SearchResult[] = [];
 let state: BoardState | null = null;
 let nextRefreshAt = 0;
 let lastTickAt = 0;
+let lastReloadCheckMin = -1;
 let headerKey = '';
 let tickTimer: ReturnType<typeof setTimeout> | undefined;
 let overlayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +62,7 @@ function refresh(now: number): void {
   const s = getBoardState(now, cache);
   state = s;
 
-  const win = getSolarWindow(now, cache);
+  const win = settings.arc !== 'off' ? getSolarWindow(now, cache) : null;
 
   // Header (recomputed only when the civil day or the Shkiah side changes)
   const afterShkiah = now >= s.today.shkiah;
@@ -81,7 +82,7 @@ function refresh(now: number): void {
   ui.renderClock(now, fmt);
   ui.renderList(s, now, fmt);
   ui.renderHero(s, fmt);
-  ui.renderArc(win, arcProgress(now, win.start, win.mid, win.end), fmt);
+  if (win) ui.renderArc(win, arcProgress(now, win.start, win.mid, win.end), fmt);
   if (settings.theme === 'auto') {
     // Five-phase sky tint from today's own zmanim; changes only at those zmanim.
     const phase = skyPhase(now, s.today.sky);
@@ -95,7 +96,7 @@ function refresh(now: number): void {
   // Next full refresh: the next minute boundary, the next zman, or the next Netz/Shkiah —
   // whichever comes first.
   const nextMinute = now - (now % 60_000) + 60_000;
-  nextRefreshAt = Math.min(nextMinute, s.next.time, win.end);
+  nextRefreshAt = win ? Math.min(nextMinute, s.next.time, win.end) : Math.min(nextMinute, s.next.time);
 }
 
 /**
@@ -105,15 +106,18 @@ function refresh(now: number): void {
 function maybeDailyReload(now: number): void {
   if (clockOffset !== 0 || ui.overlayZman) return;
   if (Date.now() - startedAt < DAILY_RELOAD_MIN_UPTIME_MS) return;
+  const min = Math.floor(now / 60_000);
+  if (min === lastReloadCheckMin) return;
+  lastReloadCheckMin = min;
   if (zonedParts(now).hour !== DAILY_RELOAD_HOUR) return;
   if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
   location.reload();
 }
 
-/** One self-aligning timer: wakes just after each wall-clock second. */
-
+/** Single self-aligning timer: wakes only when a visible countdown, progress-bar step, or minute/zman boundary changes. */
 function tick(): void {
   tickTimer = undefined;
+  if (document.hidden) return;
   const now = clock();
   try {
     // `now < lastTickAt`: the device clock was set back (NTP/NITZ correction). nextRefreshAt
@@ -138,13 +142,27 @@ function tick(): void {
 
 function scheduleTick(): void {
   clearTimeout(tickTimer);
+  if (document.hidden) {
+    tickTimer = undefined;
+    return;
+  }
   const now = clock();
-  tickTimer = setTimeout(tick, 1000 - (now % 1000) + 20);
+  const delay = state
+    ? nextTickDelay({
+        now,
+        nextRefreshAt,
+        countdownTargets: [state.next.time, ui.overlayZman ? ui.overlayZman.time : NaN],
+        bar: { prevTime: state.prevTime, nextTime: state.next.time, steps: BAR_STEPS },
+      })
+    : 1000 - (now % 1000) + 20;
+  tickTimer = setTimeout(tick, delay);
 }
 
 function forceRefresh(): void {
   nextRefreshAt = 0;
   clearTimeout(tickTimer);
+  tickTimer = undefined;
+  if (document.hidden) return;
   tick();
 }
 
@@ -156,6 +174,7 @@ function openOverlayFor(id: string | null): void {
   const z = state.shown.zmanim.find((zm) => zm.id === id);
   if (!z) return;
   ui.openOverlay(z, state.isTomorrow, clock(), settings.timeFormat);
+  scheduleTick(); // switch to 1 s ticks immediately if the tapped zman is < 1 h away
   clearTimeout(overlayTimer);
   overlayTimer = setTimeout(closeOverlay, OVERLAY_MS);
 }
@@ -334,7 +353,12 @@ document.addEventListener('keydown', (e) => {
   }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') forceRefresh();
+  if (document.hidden) {
+    clearTimeout(tickTimer);
+    tickTimer = undefined;
+  } else {
+    forceRefresh();
+  }
 });
 
 // ---------------------------------------------------------------------------

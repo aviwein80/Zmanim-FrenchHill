@@ -164,6 +164,78 @@ export function formatCountdown(ms: number): string {
   return `${s}s`;
 }
 
+/**
+ * Integer key that changes if and only if `formatCountdown(ms)` produces a different string
+ * (or flips future/past): minute-level at >= 1 h, second-level under 1 h.
+ */
+export function countdownKey(ms: number): number {
+  const future = ms >= 0;
+  const total = future ? Math.ceil(ms / 1000) : Math.floor(-ms / 1000);
+  const bucket = total >= 3600 ? 3600 + Math.floor(total / 60) : total;
+  return future ? bucket + 1 : -(bucket + 1);
+}
+
+export interface TickScheduleInput {
+  now: number;
+  nextRefreshAt: number;
+  /** Target instants (ms) of visible countdowns (hero, open overlay). NaN ignored. */
+  countdownTargets: readonly number[];
+  /** Optional hero progress-bar window when the bar is visible. */
+  bar?: { prevTime: number; nextTime: number; steps: number };
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * Delay (ms) until the next moment anything visible on the board can change:
+ * - Every wall-clock second (+20 ms) while any visible countdown is <= 1 h away.
+ * - Otherwise the earliest of `nextRefreshAt`, the next >= 1 h countdown minute change,
+ *   and (when the progress bar is visible) the next discrete progress-bar step.
+ */
+export function nextTickDelay({ now, nextRefreshAt, countdownTargets, bar }: TickScheduleInput): number {
+  const nextSecond = now - (now % 1000) + 1000;
+  if (nextRefreshAt <= now) return nextSecond - now + 20;
+
+  let wakeAt = nextRefreshAt;
+
+  for (let i = 0; i < countdownTargets.length; i++) {
+    const target = countdownTargets[i];
+    if (!Number.isFinite(target)) continue;
+    const rem = target - now;
+    if (rem >= 0) {
+      if (rem <= HOUR_MS) return nextSecond - now + 20;
+      const total = Math.ceil(rem / 1000);
+      const curMin = Math.floor(total / 60);
+      // formatCountdown drops to (curMin - 1) as soon as ceil(rem / 1000) <= curMin * 60 - 1.
+      const changeAt = target - (curMin * 60 - 1) * 1000;
+      if (changeAt > now && changeAt < wakeAt) wakeAt = changeAt;
+      else if (changeAt <= now) return nextSecond - now + 20;
+    } else {
+      const elapsed = -rem;
+      if (elapsed < HOUR_MS) return nextSecond - now + 20;
+      const curMin = Math.floor(Math.floor(elapsed / 1000) / 60);
+      const changeAt = target + (curMin + 1) * 60_000;
+      if (changeAt > now && changeAt < wakeAt) wakeAt = changeAt;
+      else if (changeAt <= now) return nextSecond - now + 20;
+    }
+  }
+
+  if (bar) {
+    const span = bar.nextTime - bar.prevTime;
+    if (span > 0) {
+      const progress = Math.max(0, Math.min(1, (now - bar.prevTime) / span));
+      const step = Math.round(progress * bar.steps);
+      if (step < bar.steps) {
+        const barAt = bar.prevTime + Math.ceil(((step + 0.5) / bar.steps) * span);
+        if (barAt > now && barAt < wakeAt) wakeAt = barAt;
+        else if (barAt <= now && nextSecond < wakeAt) wakeAt = nextSecond;
+      }
+    }
+  }
+
+  return Math.max(20, wakeAt - now + 20);
+}
+
 export function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }

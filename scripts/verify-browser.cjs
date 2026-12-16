@@ -4,7 +4,7 @@
  *
  *   npm run build && npm run verify:browser
  *
- * Starts `vite preview` if nothing is listening, then for 800x480 and 1024x600:
+ * Starts `vite preview` if nothing is listening, then for 800x480, 1024x600 and 1280x800:
  *   1. layout: zero horizontal/vertical overflow, nothing clipped or overlapping, at several
  *      simulated moments (day, night/rollover, Erev Shabbat, Rosh Hashana, Chanukah) and in
  *      every arc placement
@@ -43,6 +43,7 @@ const OUT = path.join(ROOT, 'verify-output');
 const VIEWPORTS = [
   { width: 800, height: 480 },
   { width: 1024, height: 600 },
+  { width: 1280, height: 800 },
 ];
 const MOMENTS = [
   ['weekday-morning', '2026-12-13T08:00:00+02:00'],

@@ -87,7 +87,8 @@ export class WeatherService {
   start(): void {
     this.onUpdate(this.data);
     window.addEventListener('online', this.handleOnline);
-    this.scheduleNext();
+    document.addEventListener('visibilitychange', this.handleVisibility);
+    if (!document.hidden) this.scheduleNext();
   }
 
   /** New location: drop the old city's weather at once, then fetch (or use its own cache). */
@@ -102,10 +103,11 @@ export class WeatherService {
     }
     this.data = loadCachedWeather(place);
     this.onUpdate(this.data);
-    this.scheduleNext();
+    if (!document.hidden) this.scheduleNext();
   }
 
   private scheduleNext(): void {
+    if (document.hidden) return;
     this.schedule(this.isDue() ? 0 : WEATHER_REFRESH_MS - (Date.now() - this.data!.at));
   }
 
@@ -117,16 +119,30 @@ export class WeatherService {
   }
 
   private readonly handleOnline = (): void => {
-    if (this.isDue() && !this.inFlight) this.schedule(0);
+    if (!document.hidden && this.isDue() && !this.inFlight) this.schedule(0);
+  };
+
+  private readonly handleVisibility = (): void => {
+    if (document.hidden) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    } else if (!this.inFlight) {
+      this.scheduleNext();
+    }
   };
 
   private schedule(delay: number): void {
     clearTimeout(this.timer);
+    if (document.hidden) {
+      this.timer = undefined;
+      return;
+    }
     this.timer = setTimeout(() => void this.refresh(), Math.max(0, delay));
   }
 
   private async refresh(): Promise<void> {
     this.timer = undefined;
+    if (document.hidden) return;
     // Skipping while offline also keeps the console free of network errors.
     if (!navigator.onLine || this.inFlight) {
       this.schedule(WEATHER_REFRESH_MS);

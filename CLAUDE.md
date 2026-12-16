@@ -1,7 +1,7 @@
 # Zmanim Board — project notes for Claude
 
 Offline-first PWA that runs 24/7 as a wall board on an old ~2 GB RAM landscape tablet
-(target viewports **800×480** and **1024×600**). Default location: Bet Shemesh, Israel; any city
+(target viewports **800×480**, **1024×600**, and **1280×800**). Default location: Bet Shemesh, Israel; any city
 worldwide can be chosen in Settings (26 offline presets, one-time geolocation, city search).
 
 ## Hard constraints (do not violate)

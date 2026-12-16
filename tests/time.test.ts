@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCountdown } from '../src/time';
+import { countdownKey, formatCountdown, nextTickDelay } from '../src/time';
 
 const S = 1000;
 const M = 60 * S;
@@ -50,5 +50,75 @@ describe('formatCountdown', () => {
     for (const ms of [0, 5 * S, 90 * S, 59 * M, H, 5 * H + 59 * M, -3 * H]) {
       expect(formatCountdown(ms)).not.toContain(':');
     }
+  });
+});
+
+describe('countdownKey', () => {
+  it('stays constant across every second within the same >= 1 h minute bucket', () => {
+    const base = countdownKey(1 * H + 4 * M);
+    expect(countdownKey(1 * H + 4 * M + 59 * S)).toBe(base);
+    expect(countdownKey(1 * H + 4 * M - S + 1)).toBe(base);
+    expect(countdownKey(1 * H + 4 * M - S)).not.toBe(base);
+  });
+
+  it('changes at the exact 1h 0m -> 59m 59s boundary and every second under 1 h', () => {
+    expect(countdownKey(H - 1)).toBe(countdownKey(H));
+    expect(countdownKey(H - S)).not.toBe(countdownKey(H));
+    expect(countdownKey(10 * S)).not.toBe(countdownKey(9 * S));
+    expect(countdownKey(0)).not.toBe(countdownKey(-1));
+  });
+});
+
+describe('nextTickDelay', () => {
+  const base = Date.parse('2026-12-13T10:30:00+02:00');
+
+  it('wakes every second when any visible countdown is <= 1 h away', () => {
+    const now = base + 20;
+    const d = nextTickDelay({
+      now,
+      nextRefreshAt: base + M,
+      countdownTargets: [base + 45 * M],
+    });
+    expect(d).toBe(1000);
+  });
+
+  it('wakes 1 s after a minute boundary for the >= 1 h countdown drop, then sleeps to the next minute (no bar)', () => {
+    const target = base + 64 * M;
+    const d1 = nextTickDelay({
+      now: base + 20,
+      nextRefreshAt: base + M,
+      countdownTargets: [target],
+    });
+    expect(d1).toBe(1000);
+    const d2 = nextTickDelay({
+      now: base + S + 20,
+      nextRefreshAt: base + M,
+      countdownTargets: [target],
+    });
+    expect(d2).toBe(59 * S);
+  });
+
+  it('wakes at the next discrete progress-bar step when the bar is visible', () => {
+    const prevTime = base - 37 * M;
+    const nextTime = base + 64 * M;
+    const now = base + S + 20;
+    const d = nextTickDelay({
+      now,
+      nextRefreshAt: base + M,
+      countdownTargets: [nextTime],
+      bar: { prevTime, nextTime, steps: 200 },
+    });
+    expect(d).toBeGreaterThan(2 * S);
+    expect(d).toBeLessThan(35 * S);
+  });
+
+  it('wakes every second if a second countdown (e.g. open overlay) is < 1 h away', () => {
+    const now = base + S + 20;
+    const d = nextTickDelay({
+      now,
+      nextRefreshAt: base + M,
+      countdownTargets: [base + 2 * H, base + 12 * M],
+    });
+    expect(d).toBe(1000);
   });
 });

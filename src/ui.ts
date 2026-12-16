@@ -5,7 +5,7 @@ import { PRESETS, type BoardLocation } from './location';
 import type { SearchResult } from './lookup';
 import { settingValue, type ArcPlacement, type Settings } from './settings';
 import type { SkyPhase } from './sky';
-import { formatCountdown, formatGregorian, formatTime, type TimeFormat } from './time';
+import { countdownKey, formatCountdown, formatGregorian, formatTime, type TimeFormat } from './time';
 import { describeWeather, type WeatherData } from './weather';
 import { ZMAN_DEFS, roundToMinute, type BoardState, type SolarWindow, type Zman, type ZmanId } from './zmanim';
 
@@ -15,7 +15,7 @@ export const ARC_CY = 100;
 export const ARC_R = 84;
 
 /** UP NEXT progress bar resolution: 200 steps (0.5 %), transform strings built once, lazily. */
-const BAR_STEPS = 200;
+export const BAR_STEPS = 200;
 const barTransforms: string[] = [];
 function barTransform(step: number): string {
   let t = barTransforms[step];
@@ -130,8 +130,10 @@ export class BoardUI {
   private readonly heroHe = $('hero-he');
   private readonly heroTime = timeEl($('hero-time'));
   private readonly heroCd = $('hero-cd');
+  private heroCdKey = 0;
   private readonly heroBar = $('hero-bar');
   private heroBarStep = -1;
+  private ovRelKey = 0;
   private readonly heroAlt = altRefs('hero-alt');
 
   private readonly arcSvg = $('arc');
@@ -284,9 +286,14 @@ export class BoardUI {
     setAlt(this.heroAlt, z, fmt);
   }
 
-  /** Every second: countdown text + the UP NEXT progress bar (transform only, no transition). */
+  /** Countdown text + UP NEXT progress bar (transform only, no transition). */
   renderCountdown(state: BoardState, now: number, progress: number): void {
-    setText(this.heroCd, formatCountdown(state.next.time - now));
+    const rem = state.next.time - now;
+    const key = countdownKey(rem);
+    if (key !== this.heroCdKey) {
+      this.heroCdKey = key;
+      setText(this.heroCd, formatCountdown(rem));
+    }
     const step = Math.round(progress * BAR_STEPS);
     if (step !== this.heroBarStep) {
       this.heroBarStep = step;
@@ -351,6 +358,7 @@ export class BoardUI {
 
   openOverlay(z: Zman, isTomorrow: boolean, now: number, fmt: TimeFormat): void {
     this.overlayZman = z;
+    this.ovRelKey = 0;
     setText(this.ovName, z.en);
     setText(this.ovQ, z.q);
     setText(this.ovHe, z.he);
@@ -363,13 +371,18 @@ export class BoardUI {
 
   closeOverlay(): void {
     this.overlayZman = null;
+    this.ovRelKey = 0;
     this.overlay.hidden = true;
   }
 
   private renderOverlayRel(z: Zman, now: number): void {
-    const future = z.time > now;
+    const ms = z.time - now;
+    const future = ms > 0;
+    const key = (future ? 1 : -1) * Math.abs(countdownKey(ms));
+    if (key === this.ovRelKey) return;
+    this.ovRelKey = key;
     setText(this.ovRelLabel, future ? 'In' : 'Passed');
-    setText(this.ovRel, future ? formatCountdown(z.time - now) : `${formatCountdown(z.time - now)} ago`);
+    setText(this.ovRel, future ? formatCountdown(ms) : `${formatCountdown(ms)} ago`);
     this.overlay.classList.toggle('is-past', !future);
   }
 

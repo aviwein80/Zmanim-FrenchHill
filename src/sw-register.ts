@@ -14,7 +14,15 @@ export function registerServiceWorker(): void {
   const base = import.meta.env.BASE_URL;
   let hadController = sw.controller !== null;
   let reloading = false;
+  let retryTimer: ReturnType<typeof setInterval> | undefined;
+  const stopRetry = (): void => {
+    if (retryTimer !== undefined) {
+      clearInterval(retryTimer);
+      retryTimer = undefined;
+    }
+  };
   sw.addEventListener('controllerchange', () => {
+    stopRetry();
     // The first claim of an uncontrolled page needs no reload; any later takeover does.
     if (!hadController) {
       hadController = true;
@@ -30,10 +38,14 @@ export function registerServiceWorker(): void {
     });
   };
   const retryIfUncontrolled = (): void => {
-    if (!sw.controller) register();
+    if (sw.controller) {
+      stopRetry();
+      return;
+    }
+    if (!document.hidden) register();
   };
   window.addEventListener('online', retryIfUncontrolled);
-  setInterval(retryIfUncontrolled, RETRY_MS);
+  if (!hadController) retryTimer = setInterval(retryIfUncontrolled, RETRY_MS);
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
 }

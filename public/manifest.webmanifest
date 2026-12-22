@@ -1,8 +1,8 @@
 {
-  "name": "Zmanim Board — Bet Shemesh",
-  "short_name": "Zmanim",
-  "description": "Offline zmanim board: daily zmanim, Hebrew date, parsha and sun/moon arc.",
-  "id": "/Zmanim1/",
+  "name": "Zmanim Board — French Hill",
+  "short_name": "French Hill",
+  "description": "Offline zmanim board for French Hill, Jerusalem, with the davening times and announcements of Ohel Shmuel.",
+  "id": "/Zmanim-FrenchHill/",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

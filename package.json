@@ -1,16 +1,17 @@
 {
-  "name": "zmanim-board",
+  "name": "french-hill-board",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Offline-first, ultra-light Zmanim board PWA for a 24/7 landscape tablet (default: Bet Shemesh).",
+  "description": "Offline-first, ultra-light Zmanim board PWA for French Hill (Jerusalem) with Ohel Shmuel davening times, for a 24/7 landscape tablet.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "test": "vitest run",
     "verify:browser": "node scripts/verify-browser.cjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "update:shul": "node scripts/update-ohel-shmuel.mjs"
   },
   "dependencies": {
     "@hebcal/core": "^6.17.1"

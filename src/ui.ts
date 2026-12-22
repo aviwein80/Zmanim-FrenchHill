@@ -209,7 +209,7 @@ export class BoardUI {
       }
       const opt = document.createElement('option');
       opt.value = String(i);
-      opt.textContent = p.il ? p.name : `${p.name} — ${p.region}`;
+      opt.textContent = p.region === 'Israel' ? p.name : `${p.name} — ${p.region}`;
       group.appendChild(opt);
     });
     for (let i = 0; i < 6; i++) {

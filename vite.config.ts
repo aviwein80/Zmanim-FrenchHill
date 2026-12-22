@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
-const BASE = '/Zmanim1/';
+const BASE = '/Zmanim-FrenchHill/';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
 function listFiles(dir: string): string[] {

@@ -46,19 +46,19 @@ const preset = (name: string) => {
 };
 
 describe('built-in cities', () => {
-  it('has the 26 requested communities, Bet Shemesh first (the default)', () => {
-    expect(PRESETS).toHaveLength(26);
-    expect(PRESETS[0].name).toBe('Bet Shemesh');
+  it('has French Hill first (the default) and the 26 communities of the base board', () => {
+    expect(PRESETS).toHaveLength(27);
+    expect(PRESETS[0].name).toBe('French Hill');
     expect(toLocation(PRESETS[0])).toEqual(DEFAULT_LOCATION);
     expect(DEFAULT_LOCATION).toEqual({
-      name: 'Bet Shemesh',
-      lat: 31.747,
-      lon: 34.9881,
+      name: 'French Hill',
+      lat: 31.805,
+      lon: 35.24,
       tzid: 'Asia/Jerusalem',
       il: true,
       defaultCandleOffset: 40,
     });
-    for (const n of ['Jerusalem', "Modi'in", 'Efrat', 'Tel Aviv', "Ra'anana", 'Haifa', 'Tzfat', "Be'er Sheva", 'New York',
+    for (const n of ['Jerusalem', 'Bet Shemesh', "Modi'in", 'Efrat', 'Tel Aviv', "Ra'anana", 'Haifa', 'Tzfat', "Be'er Sheva", 'New York',
       'Lakewood', 'Monsey', 'Teaneck', 'Five Towns', 'Los Angeles', 'Chicago', 'Miami', 'Baltimore', 'Cleveland', 'Boston',
       'Toronto', 'Montreal', 'London', 'Manchester', 'Melbourne', 'Johannesburg']) {
       expect(preset(n)).toBeTruthy();
@@ -71,10 +71,13 @@ describe('built-in cities', () => {
       expect(p.il).toBe(p.tzid === 'Asia/Jerusalem');
       expect(Math.abs(p.lat)).toBeLessThan(64);
     }
-    expect(PRESETS.filter((p) => p.il)).toHaveLength(9);
+    expect(PRESETS.filter((p) => p.il)).toHaveLength(10);
   });
 
-  it('candle offsets: 40 Jerusalem & Bet Shemesh, 20 elsewhere in Israel, 18 in the diaspora', () => {
+  it('candle offsets: 40 French Hill, Jerusalem & Bet Shemesh, 20 elsewhere in Israel, 18 in the diaspora', () => {
+    expect(preset('French Hill').defaultCandleOffset).toBe(40);
+    expect(candleOffsetFor('French Hill', true)).toBe(40);
+    expect(candleOffsetFor('הגבעה הצרפתית', true)).toBe(40);
     expect(preset('Jerusalem').defaultCandleOffset).toBe(40);
     expect(preset('Bet Shemesh').defaultCandleOffset).toBe(40);
     for (const n of ["Modi'in", 'Efrat', 'Tel Aviv', "Ra'anana", 'Haifa', 'Tzfat', "Be'er Sheva"]) {
@@ -97,7 +100,7 @@ describe('built-in cities', () => {
 });
 
 describe('location persistence', () => {
-  it('defaults to Bet Shemesh when nothing (or garbage) is stored', () => {
+  it('defaults to French Hill when nothing (or garbage) is stored', () => {
     expect(loadLocation()).toEqual(DEFAULT_LOCATION);
     localStorage.setItem(LOCATION_KEY, '{not json');
     expect(loadLocation()).toEqual(DEFAULT_LOCATION);
@@ -192,12 +195,29 @@ describe('search + "use my location" parsing', () => {
   });
 });
 
+describe('storage keys', () => {
+  it('are this board’s own (it shares aviwein80.github.io with the other boards)', async () => {
+    const { SETTINGS_KEY, saveSettings, DEFAULT_SETTINGS } = await import('../src/settings');
+    expect(SETTINGS_KEY).toBe('frenchhill-board:settings:v1');
+    expect(LOCATION_KEY).toBe('frenchhill-board:location:v1');
+    expect(WEATHER_KEY).toBe('frenchhill-board:weather:v1');
+    saveSettings({ ...DEFAULT_SETTINGS });
+    expect(localStorage.getItem('frenchhill-board:settings:v1')).toContain('"candleMins":40');
+  });
+
+  it('a location saved on an earlier visit still wins over the French Hill default', () => {
+    saveLocation(toLocation(preset('Bet Shemesh')));
+    expect(loadLocation().name).toBe('Bet Shemesh');
+  });
+});
+
 describe('first-run candle lighting', () => {
   it("uses the location's default until the user saves settings", async () => {
     const { loadSettings, saveSettings, parseSettings } = await import('../src/settings');
     expect(loadSettings(18).candleMins).toBe(18);
     expect(loadSettings(20).candleMins).toBe(20);
     expect(loadSettings().candleMins).toBe(40);
+    expect(loadSettings(DEFAULT_LOCATION.defaultCandleOffset).candleMins).toBe(40);
     saveSettings(parseSettings({ candleMins: 40 }));
     expect(loadSettings(18).candleMins).toBe(40); // an explicit choice wins
   });

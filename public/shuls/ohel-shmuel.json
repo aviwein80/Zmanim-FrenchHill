@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "ohel-shmuel",
+  "name": "Ohel Shmuel",
+  "hebrewName": "אהל שמואל",
+  "city": "French Hill, Jerusalem",
+  "sourceUrl": "https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg",
+  "source": { "etag": "\"29d1a9e1ff91dd1:0\"", "lastModified": "2026-12-22T10:33:27Z", "sha256": "b90b0538fbd892f827b4bd67fa528c95c2fb95e6ec3690a58a0500031dbd831e", "clockOnScreen": "12:33:25" },
+  "updatedAt": "2026-12-22T12:16:26Z",
+  "extractedBy": "seed",
+  "location": { "lat": 31.805, "lon": 35.24, "tzid": "Asia/Jerusalem", "il": true },
+  "weekday": [
+    { "id": "wd-shacharit-0609", "role": "shacharit", "time": "06:09", "he": "מניין ראשון ״נץ״ ״הנראה״", "room": "בסוכה", "days": "daily" },
+    { "id": "wd-shacharit-0620", "role": "shacharit", "time": "06:20", "he": "מניין שני", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-shacharit-0645", "role": "shacharit", "time": "06:45", "he": "מניין שלישי", "room": "בסוכה", "days": "sun-thu" },
+    { "id": "wd-shacharit-0710", "role": "shacharit", "time": "07:10", "he": "מניין רביעי", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-shacharit-0730", "role": "shacharit", "time": "07:30", "he": "מניין חמישי", "room": "במקלט", "days": "daily" },
+    { "id": "wd-shacharit-0745", "role": "shacharit", "time": "07:45", "he": "מניין שישי", "room": "בקומה ב׳", "days": "daily" },
+    { "id": "wd-shacharit-0800", "role": "shacharit", "time": "08:00", "he": "מניין שביעי", "room": "בסוכה", "days": "daily" },
+    { "id": "wd-shacharit-0830", "role": "shacharit", "time": "08:30", "he": "מניין שמיני", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-shacharit-0850", "role": "shacharit", "time": "08:50", "he": "מניין תשיעי", "room": "במקלט", "days": "fri" },
+    { "id": "wd-shacharit-0910", "role": "shacharit", "time": "09:10", "he": "מניין עשירי", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-shacharit-0930", "role": "shacharit", "time": "09:30", "he": "מניין אחד-עשר", "room": "במבואה", "days": "fri" },
+    { "id": "wd-mincha-gedola-1300", "role": "minchaGedola", "time": "13:00", "he": "מנחה גדולה", "room": "בהיכל", "days": "sun-thu" },
+    { "id": "wd-mincha-gedola-1315", "role": "minchaGedola", "time": "13:15", "he": "מנחה גדולה", "room": "בסוכה", "days": "sun-thu" },
+    { "id": "wd-mincha-1625", "role": "mincha", "time": "16:25", "he": "מנחה מניין ראשון", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-maariv-1705", "role": "maariv", "time": "17:05", "he": "מניין ראשון", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-maariv-1805", "role": "maariv", "time": "18:05", "he": "מניין שני", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-maariv-1930", "role": "maariv", "time": "19:30", "he": "מניין שלישי", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-maariv-2045", "role": "maariv", "time": "20:45", "he": "מניין רביעי", "room": "בסוכה", "days": "daily" },
+    { "id": "wd-maariv-2130", "role": "maariv", "time": "21:30", "he": "מניין חמישי", "room": "במבואה", "days": "daily" },
+    { "id": "wd-maariv-2200", "role": "maariv", "time": "22:00", "he": "מניין שישי", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-maariv-2230", "role": "maariv", "time": "22:30", "he": "מניין שביעי", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-maariv-2300", "role": "maariv", "time": "23:00", "he": "מניין שמיני", "room": "בהיכל", "days": "daily" }
+  ],
+  "shabbat": {
+    "parsha": "ויחי",
+    "header": "שבת קודש, פרשת ויחי, תשפ״ז",
+    "candleLighting": "16:06",
+    "tzeit": "17:21",
+    "entries": [
+      { "id": "sh-erev-mincha-1630", "role": "erevMincha", "time": "16:30", "he": "תפילת מנחה" },
+      { "id": "sh-shacharit-0615", "role": "shacharit", "time": "06:15", "he": "מניין ראשון", "note": "אשכנז" },
+      { "id": "sh-shacharit-0815", "role": "shacharit", "time": "08:15", "he": "המניין המרכזי" },
+      { "id": "sh-shacharit-0900", "role": "shacharit", "time": "09:00", "he": "מניין שלישי", "room": "בסוכה" },
+      { "id": "sh-shacharit-0945", "role": "shacharit", "time": "09:45", "he": "מניין רביעי", "room": "במקלט", "note": "חב״ד" },
+      { "id": "sh-shacharit-1000", "role": "shacharit", "time": "10:00", "he": "מניין חמישי", "note": "חסידי" },
+      { "id": "sh-mincha-gedola-1245", "role": "minchaGedola", "time": "12:45", "he": "מנחה גדולה" },
+      { "id": "sh-mincha-1556", "role": "mincha", "time": "15:56", "he": "מנחה וס. שלישית" },
+      { "id": "sh-mincha-1606", "role": "mincha", "time": "16:06", "he": "מנחה", "room": "בסוכה" },
+      { "id": "sh-maariv-1721", "role": "maariv", "time": "17:21", "he": "ערבית 1", "room": "בהיכל" },
+      { "id": "sh-maariv-1731", "role": "maariv", "time": "17:31", "he": "ערבית 2", "room": "בסוכה" },
+      { "id": "sh-maariv-1741", "role": "maariv", "time": "17:41", "he": "ערבית 3", "room": "בהיכל" },
+      { "id": "sh-maariv-1751", "role": "maariv", "time": "17:51", "he": "ערבית 4", "room": "בסוכה" },
+      { "id": "sh-maariv-1801", "role": "maariv", "time": "18:01", "he": "ערבית 5", "room": "בהיכל" },
+      { "id": "sh-maariv-1811", "role": "maariv", "time": "18:11", "he": "ערבית 6", "room": "בסוכה" },
+      { "id": "sh-other-1821", "role": "other", "time": "18:21", "he": "אבות ובנים" }
+    ],
+    "notes": [
+      "נא שימו לב סוף זמן ק״ש גר״א: 09:08",
+      "שעה לאחר צאת השבת"
+    ]
+  },
+  "announcements": [
+    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב, הדף היומי", "time": "09:30", "room": "במקלט" },
+    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "time": "09:30", "room": "בסוכה" },
+    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "time": "21:00", "room": "בהיכל" },
+    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים, בימי ראשון", "time": "21:30", "room": "בהיכל" },
+    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו" },
+    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו" }
+  ],
+  "overrides": []
+}

@@ -142,6 +142,50 @@ export function formatTimeString(instant: number, format: TimeFormat): string {
   return t.suffix ? `${t.main} ${t.suffix}` : t.main;
 }
 
+/**
+ * Like formatTime, but in an explicit timezone (a shul's own, which can differ from the board's
+ * when another city is selected). Uses the same cached formatters.
+ */
+export function formatTimeIn(instant: number, format: TimeFormat, timeZone: string): FormattedTime {
+  if (timeZone === boardTz) return formatTime(instant, format);
+  const f = formatters(timeZone);
+  if (format === '24h') return { main: f.h24.format(instant), suffix: '' };
+  let hour = '';
+  let minute = '';
+  let period = '';
+  for (const p of f.h12.formatToParts(instant)) {
+    if (p.type === 'hour') hour = p.value;
+    else if (p.type === 'minute') minute = p.value;
+    else if (p.type === 'dayPeriod') period = p.value.toUpperCase();
+  }
+  return { main: `${hour}:${minute}`, suffix: period };
+}
+
+/**
+ * The instant at which the wall clock in `timeZone` reads `hour:minute` on `ymd` (DST-safe:
+ * two correction passes cover any offset change).
+ */
+export function zonedInstant(ymd: YMD, hour: number, minute: number, timeZone: string): number {
+  const target = Date.UTC(ymd.y, ymd.m - 1, ymd.d, hour, minute);
+  let t = target;
+  for (let i = 0; i < 2; i++) {
+    const p = zonedParts(t, timeZone);
+    t += target - Date.UTC(p.y, p.m - 1, p.d, p.hour, p.minute);
+  }
+  return t;
+}
+
+/**
+ * Minute-resolution countdown for minyanim: "1h 12m" / "12m" (rounded up, so it never says
+ * "0m" before the time). Changes only on minute boundaries, which are refresh boundaries.
+ */
+export function formatCountdownMinutes(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 60_000));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 export function formatGregorian(instant: number): { weekday: string; date: string } {
   return { weekday: active.weekday.format(instant), date: active.date.format(instant) };
 }
@@ -178,7 +222,7 @@ export function countdownKey(ms: number): number {
 export interface TickScheduleInput {
   now: number;
   nextRefreshAt: number;
-  /** Target instants (ms) of visible countdowns (hero, open overlay). NaN ignored. */
+  /** Target instants (ms) of visible second-by-second countdowns (hero, open overlay). NaN ignored. */
   countdownTargets: readonly number[];
   /** Optional hero progress-bar window when the bar is visible. */
   bar?: { prevTime: number; nextTime: number; steps: number };

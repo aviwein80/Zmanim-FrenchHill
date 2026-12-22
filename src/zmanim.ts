@@ -132,7 +132,7 @@ export function makePlace(loc: Pick<BoardLocation, 'name' | 'lat' | 'lon' | 'tzi
   };
 }
 
-/** Bet Shemesh */
+/** French Hill, Jerusalem */
 export const DEFAULT_PLACE: Place = makePlace(DEFAULT_LOCATION);
 /** hebcal Location of the default place (kept for tests and tools). */
 export const BOARD_LOCATION = DEFAULT_PLACE.hebcal;
@@ -208,7 +208,7 @@ function findCandleLighting(date: Date, candleMins: number, place: Place): Candl
 const valid = (ms: number): boolean => Number.isFinite(ms);
 
 /**
- * Compute the full chronological zmanim list for one civil day at `place` (default Bet Shemesh).
+ * Compute the full chronological zmanim list for one civil day at `place` (default French Hill).
  * Rabbeinu Tam (Shkiah + 72 min, rounded up) and Chatzot HaLayla (midpoint of the coming night,
  * hebcal `chatzotNight()` of the next day, rounded down) are appended when enabled.
  */

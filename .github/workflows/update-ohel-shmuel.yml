@@ -1,0 +1,66 @@
+name: Update Ohel Shmuel times
+
+# WHEN IT RUNS. GitHub's clock is UTC; Israel is UTC+2 in winter and UTC+3 in summer.
+#   UTC            18:07 20:07 22:07 00:07 02:07 04:07 06:07
+#   Israel winter  20:07 22:07 00:07 02:07 04:07 06:07 08:07
+#   Israel summer  21:07 23:07 01:07 03:07 05:07 07:07 09:07
+# To change the times, edit only the hours in the cron line below (UTC).
+on:
+  schedule:
+    - cron: '7 18,20,22,0,2,4,6 * * *'
+  workflow_dispatch:
+
+# Each run asks the shul's server whether its picture changed (a tiny request). Only a changed
+# picture is read with Gemini Vision, validated, and published. A bad reading fails the run
+# (GitHub emails the owner) and leaves the last good times live. Without the GEMINI_API_KEY
+# secret the run says so and stops, successfully.
+
+permissions:
+  contents: write # commit the new JSON to main
+  actions: write # start the Pages deploy (pushes made with GITHUB_TOKEN trigger no workflows)
+
+concurrency:
+  group: ohel-shmuel-times
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check the picture; read and validate it if it changed
+        id: read
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: node scripts/update-ohel-shmuel.mjs
+
+      - name: Test and build with the new times
+        if: steps.read.outputs.changed == 'true'
+        run: npm test && npm run build
+
+      - name: Commit and push to main
+        if: steps.read.outputs.changed == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/shuls/
+          git commit -m 'Update Ohel Shmuel times and announcements'
+          git push origin HEAD:main
+
+      - name: Deploy to GitHub Pages
+        if: steps.read.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/deploy.yml/dispatches" -f ref=main

@@ -76,7 +76,7 @@ function detectBasePath() {
   } catch {
     /* ignore */
   }
-  return '/Zmanim1/';
+  return '/Zmanim-FrenchHill/';
 }
 
 function parseArgs(argv) {
@@ -110,9 +110,9 @@ function parseArgs(argv) {
 
 const OPTS = parseArgs(process.argv.slice(2));
 const VIEWPORT = { width: 1280, height: 800 };
-// Daytime moment in Bet Shemesh: Chatzot is 11:34 AM (> 1h away) and 60s crosses 10:30:00 minute boundary.
+// Daytime moment in French Hill: Chatzot is 11:33 AM (> 1h away) and 60s crosses 10:30:00 minute boundary.
 const TRACE_MOMENT = '2026-12-13T10:29:30+02:00';
-// 10-simulated-minute window: 09:49 -> 09:59 crosses Sof Zman Tefillah (GRA) at 09:53:00 -> Chatzot (11:34 AM).
+// 10-simulated-minute window: 09:49 -> 09:59 crosses Sof Zman Tefillah (GRA) at 09:52:00 -> Chatzot (11:33 AM).
 const SIM_START_ISO = '2026-12-13T09:49:00+02:00';
 const TRACE_CATEGORIES = [
   'devtools.timeline',
@@ -215,7 +215,7 @@ async function mockWeather(ctx, log) {
   });
   await ctx.route('https://api.bigdatacloud.net/**', (route) => {
     log.push({ url: route.request().url(), ts: Date.now() });
-    return json(route, { city: 'Bet Shemesh', locality: 'Bet Shemesh', principalSubdivision: 'Jerusalem', countryName: 'Israel' });
+    return json(route, { city: 'Jerusalem', locality: 'French Hill', principalSubdivision: 'Jerusalem', countryName: 'Israel' });
   });
 }
 
@@ -533,7 +533,7 @@ function parseCpuProfile(profile) {
 }
 
 // ---------------------------------------------------------------------------
-// Page state reader (Zmanim1: no Music mode or shul cards)
+// Page state reader
 // ---------------------------------------------------------------------------
 async function waitForBoardReady(page) {
   await page.waitForFunction(
@@ -1133,7 +1133,7 @@ function buildMarkdownReport(report) {
   lines.push('## 4. 10 Simulated Minutes Run (Board Mode, `page.clock`, 6× CPU Throttle)');
   lines.push('');
   lines.push(
-    `- **Simulated window**: \`${sim.startIso}\` → +10 min (Bet Shemesh, 2026-12-13). Starts at **${sim.initialState.heroName}** (${sim.initialState.heroTime}, \`${sim.initialState.heroCd}\` — \`< 1h\` regime), crosses the real zman boundary at **09:53 AM** into **Chatzot** (11:34 AM — \`>= 1h\` regime).`,
+    `- **Simulated window**: \`${sim.startIso}\` → +10 min (French Hill, 2026-12-13). Starts at **${sim.initialState.heroName}** (${sim.initialState.heroTime}, \`${sim.initialState.heroCd}\` — \`< 1h\` regime), crosses the real zman boundary at **09:52 AM** into **Chatzot** (11:33 AM — \`>= 1h\` regime).`,
   );
   lines.push(
     `- **Note on minute batching**: \`page.clock.runFor(60_000)\` runs all 60 JS timer ticks per minute before yielding to the compositor, so \`TaskDuration\`/\`ScriptDuration\` capture all 60 ticks + 1 full \`refresh()\`, while per-tick rendering (\`Layout\`/\`RecalcStyle\`/\`Paint\`) is isolated with real compositor flushes in Section 4.2 below.`,

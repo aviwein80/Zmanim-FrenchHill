@@ -16,7 +16,7 @@ export interface WeatherData {
 
 export type WeatherPlace = Pick<BoardLocation, 'lat' | 'lon' | 'tzid'>;
 
-export const WEATHER_KEY = 'zmanim-board:weather:v1';
+export const WEATHER_KEY = 'frenchhill-board:weather:v1';
 
 export function weatherUrl(p: WeatherPlace): string {
   return (

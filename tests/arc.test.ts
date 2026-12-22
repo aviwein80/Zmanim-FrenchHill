@@ -34,7 +34,7 @@ describe('arc geometry', () => {
   });
 });
 
-describe('sun arc synced to Bet Shemesh zmanim (day)', () => {
+describe('sun arc synced to French Hill zmanim (day)', () => {
   for (const ymd of [
     { y: 2026, m: 12, d: 13 },
     { y: 2027, m: 6, d: 21 },
@@ -61,7 +61,7 @@ describe('sun arc synced to Bet Shemesh zmanim (day)', () => {
   }
 });
 
-describe('moon arc synced to Bet Shemesh zmanim (night)', () => {
+describe('moon arc synced to French Hill zmanim (night)', () => {
   it('Shkiah → 0, Chatzot HaLayla → 0.5 (before midnight in winter), next Netz → 1', () => {
     const cache = new DayCache(40);
     const ymd: YMD = { y: 2026, m: 12, d: 13 };

@@ -1,0 +1,250 @@
+#!/usr/bin/env node
+/*
+ * Ohel Shmuel times updater (run by .github/workflows/update-ohel-shmuel.yml).
+ *
+ *   node scripts/update-ohel-shmuel.mjs            check the picture; if it changed, read it with
+ *                                                  Gemini Vision, validate, write the JSON
+ *     --check             do everything but never write
+ *     --force             skip the "headers / picture unchanged" shortcuts
+ *     --image <file>      use a local picture instead of the live one
+ *     --from-json <file>  validate a Gemini-style extraction (no download, no API, never writes)
+ *     --out <file>        read / write another JSON file instead of the published one (tests)
+ *
+ * Environment: GEMINI_API_KEY (missing = skip quietly, exit 0), GEMINI_MODEL (optional).
+ *
+ * public/shuls/ohel-shmuel.json is replaced only by an extraction that passed every check in
+ * scripts/lib/ohel-shmuel.mjs. Anything else (bad reading, API error, server down) writes nothing
+ * and exits 1, so the last good times stay on the board and GitHub emails the owner.
+ * In GitHub Actions it sets the step output `changed=true|false`.
+ */
+import { createHash } from 'node:crypto';
+import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_MODEL,
+  SOURCE_URL,
+  TZ,
+  buildFile,
+  buildGeminiRequest,
+  formatFile,
+  hashUnchanged,
+  headersUnchanged,
+  israelDay,
+  parseGeminiResponse,
+  sameContent,
+  sameFile,
+  validateFile,
+} from './lib/ohel-shmuel.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = join(ROOT, 'public', 'shuls', 'ohel-shmuel.json');
+const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+const PICTURE_TIMEOUT_MS = 30_000;
+const GEMINI_TIMEOUT_MS = 240_000;
+const TRIES = 3;
+
+const args = process.argv.slice(2);
+const has = (name) => args.includes(name);
+const opt = (name) => {
+  const i = args.indexOf(name);
+  if (i < 0) return undefined;
+  const v = args[i + 1];
+  if (!v || v.startsWith('--')) throw new Error(`${name} needs a file`);
+  return v;
+};
+
+const now = new Date();
+/** What the one-line run log reports. */
+const run = { etag: '-', lastModified: '-', picture: 'unchanged', gemini: 'no', changed: false, result: '' };
+
+/** One line per run in the Action log: when the shul really changes its screen can be read off it. */
+function finish(result, code = 0) {
+  run.result = result;
+  const israel = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' }).format(now);
+  console.log(
+    `[ohel-shmuel] ${now.toISOString().slice(0, 19)}Z (Israel ${israel}) | ETag ${run.etag} | Last-Modified ${run.lastModified}` +
+      ` | picture ${run.picture} | Gemini called: ${run.gemini} | changed: ${run.changed ? 'yes' : 'no'} | ${run.result}`,
+  );
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${run.changed}\n`);
+  process.exitCode = code;
+}
+
+function fail(reasons) {
+  console.error('✗ Ohel Shmuel times NOT updated (the last good times stay on the board):');
+  for (const r of reasons) console.error(`  - ${r}`);
+  finish('FAILED', 1);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function readJson(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** fetch with a timeout and a few tries for network errors, 429 and 5xx. The body is read inside the timeout. */
+async function request(url, init, timeoutMs, read) {
+  let last;
+  for (let i = 0; i < TRIES; i++) {
+    if (i) await sleep(2_000 * 3 ** (i - 1));
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      if ((res.status === 429 || res.status >= 500) && i < TRIES - 1) {
+        last = new Error(`HTTP ${res.status}`);
+        continue;
+      }
+      return { res, body: read ? await read(res) : null };
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw new Error(last?.cause?.message || last?.message || 'request failed');
+}
+
+const headersOf = (res) => ({ etag: res.headers.get('etag') ?? '', lastModified: res.headers.get('last-modified') ?? '' });
+const bytes = async (res) => Buffer.from(await res.arrayBuffer());
+
+function noteHeaders(h) {
+  run.etag = h.etag || '(none)';
+  run.lastModified = h.lastModified || '(none)';
+}
+
+/**
+ * The live picture, or null when the server says it is the one already read: a HEAD first, and a
+ * conditional GET when HEAD is not usable.
+ */
+async function livePicture(source, force) {
+  if (!force) {
+    let head = null;
+    try {
+      const { res } = await request(SOURCE_URL, { method: 'HEAD' }, PICTURE_TIMEOUT_MS);
+      if (res.ok) head = headersOf(res);
+    } catch {
+      /* fall through to the conditional GET */
+    }
+    if (head && (head.etag || head.lastModified)) {
+      noteHeaders(head);
+      if (headersUnchanged(source, head)) return null;
+    }
+  }
+  const conditional = {};
+  if (!force && source?.etag) conditional['if-none-match'] = source.etag;
+  if (!force && source?.lastModified && Number.isFinite(Date.parse(source.lastModified))) {
+    conditional['if-modified-since'] = new Date(source.lastModified).toUTCString();
+  }
+  const { res, body } = await request(SOURCE_URL, { headers: conditional }, PICTURE_TIMEOUT_MS, bytes);
+  if (res.status === 304) return null;
+  if (!res.ok) throw new Error(`the picture server answered HTTP ${res.status}`);
+  const h = headersOf(res);
+  noteHeaders(h);
+  return { image: body, ...h };
+}
+
+/** Never let the key reach a log, whatever an error message contains. */
+const redact = (text, key) => String(text).split(key).join('***');
+
+async function askGemini(image, pictureDay, key) {
+  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const data = image.toString('base64');
+  const call = (ultra) =>
+    request(
+      `${API}/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(buildGeminiRequest(data, pictureDay, ultra)),
+      },
+      GEMINI_TIMEOUT_MS,
+      (res) => res.text(),
+    );
+  let { res, body } = await call(true);
+  // A model without ultra-high image resolution rejects the request: ask again with its default.
+  if (res.status === 400 && /media_?resolution/i.test(body)) ({ res, body } = await call(false));
+  if (res.status === 404) {
+    throw new Error(`Gemini model "${model}" does not exist (HTTP 404). Set the GEMINI_MODEL variable to a current vision model.`);
+  }
+  if (!res.ok) {
+    let message = '';
+    try {
+      message = JSON.parse(body)?.error?.message ?? '';
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(`Gemini answered HTTP ${res.status}${message ? `: ${redact(message, key).slice(0, 300)}` : ''}`);
+  }
+  return { raw: parseGeminiResponse(JSON.parse(body)), model };
+}
+
+const summary = (f) =>
+  `${f.weekday.length} weekday lines, ${f.shabbat.entries.length} Shabbat lines (${f.shabbat.parsha}), ` +
+  `${f.announcements.length} announcements (${f.announcements.filter((a) => a.kind === 'alert').length} alerts), ${f.overrides.length} canceled/changed`;
+
+async function main() {
+  const outFile = opt('--out') ?? OUT;
+  const prev = readJson(outFile);
+
+  const jsonFile = opt('--from-json');
+  if (jsonFile) {
+    const raw = readJson(jsonFile);
+    if (!raw) return fail([`${jsonFile} is not valid JSON`]);
+    const source = prev?.source ?? { etag: '', lastModified: now.toISOString(), sha256: '0'.repeat(64) };
+    const file = buildFile(raw, { source, now, extractedBy: 'from-json' });
+    const errors = validateFile(file, prev);
+    if (errors.length) return fail(errors);
+    console.log(`✓ valid: ${summary(file)}`);
+    return finish(`--from-json: good extraction${sameContent(prev, file) ? ', same content as published' : ', differs from published'} (not written)`);
+  }
+
+  const force = has('--force');
+  const imageFile = opt('--image');
+  let picture;
+  if (imageFile) {
+    picture = { image: readFileSync(imageFile), etag: '', lastModified: statSync(imageFile).mtime.toUTCString() };
+    run.lastModified = `${picture.lastModified} (local file)`;
+  } else {
+    picture = await livePicture(prev?.source, force);
+    if (!picture) return finish('same picture as last time (headers), nothing to do');
+  }
+  const { image } = picture;
+  if (image.length < 20_000 || image[0] !== 0xff || image[1] !== 0xd8) return fail(['the downloaded file is not a JPEG picture']);
+  const sha256 = createHash('sha256').update(image).digest('hex');
+  const same = hashUnchanged(prev?.source, sha256);
+  if (same && !force) return finish('same picture as last time (SHA-256), nothing to do');
+  run.picture = same ? 'unchanged (--force)' : 'CHANGED';
+
+  const key = (process.env.GEMINI_API_KEY ?? '').trim();
+  if (!key) {
+    if (process.env.GITHUB_ACTIONS) console.log('::notice title=Ohel Shmuel times::GEMINI_API_KEY not set — skipped');
+    return finish('GEMINI_API_KEY not set — skipped');
+  }
+
+  // The picture's own day. A server without Last-Modified: the day we saw it.
+  const modified = Number.isFinite(Date.parse(picture.lastModified)) ? new Date(picture.lastModified) : now;
+  run.gemini = 'yes';
+  const { raw, model } = await askGemini(image, israelDay(modified), key);
+  const source = { etag: picture.etag, lastModified: modified.toISOString().replace(/\.\d{3}Z$/, 'Z'), sha256 };
+  const file = buildFile(raw, { source, now, extractedBy: model });
+  const errors = validateFile(file, prev);
+  if (errors.length) {
+    console.error('Extraction as returned by Gemini:', JSON.stringify(raw));
+    return fail(errors);
+  }
+  console.log(`✓ read by ${model}: ${summary(file)}`);
+  for (const o of file.overrides) console.log(`  ! ${o.target} ${o.status}${o.newTime ? ` → ${o.newTime}` : ''} (${o.note})`);
+
+  if (prev && sameFile(prev, file)) return finish('the published JSON is already up to date');
+  const what = prev && sameContent(prev, file) ? 'same times, newer picture' : 'new times or announcements';
+  if (has('--check')) {
+    console.log(formatFile(file));
+    return finish(`--check: ${what} (not written)`);
+  }
+  writeFileSync(outFile, formatFile(file));
+  run.changed = true;
+  return finish(`wrote ${relative(ROOT, outFile)}: ${what}`);
+}
+
+main().catch((err) => fail([redact(err?.message || err, process.env.GEMINI_API_KEY || '\u0000')]));

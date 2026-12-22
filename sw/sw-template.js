@@ -1,7 +1,7 @@
-/* Zmanim Board service worker — generated at build time by vite.config.ts. */
+/* French Hill Zmanim Board service worker — generated at build time by vite.config.ts. */
 const VERSION = '__VERSION__';
 const PRECACHE = __PRECACHE__;
-const CACHE = 'zmanim-board-' + VERSION;
+const CACHE = 'frenchhill-board-' + VERSION;
 const BASE = new URL('./', self.location.href).href;
 const INDEX = BASE + 'index.html';
 
@@ -19,7 +19,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k.startsWith('zmanim-board-') && k !== CACHE).map((k) => caches.delete(k))),
+        Promise.all(keys.filter((k) => k.startsWith('frenchhill-board-') && k !== CACHE).map((k) => caches.delete(k))),
       )
       .then(() => self.clients.claim()),
   );

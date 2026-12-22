@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   chatzotLayla: true,
 };
 
-const KEY = 'zmanim-board:settings:v1';
+export const SETTINGS_KEY = 'frenchhill-board:settings:v1';
 
 const THEMES: readonly ThemeSetting[] = ['auto', 'light', 'dark'];
 const FORMATS: readonly TimeFormat[] = ['12h', '24h'];
@@ -59,7 +59,7 @@ export function parseSettings(raw: unknown): Settings {
 export function loadSettings(locationCandleMins?: number): Settings {
   let raw: unknown = null;
   try {
-    const s = localStorage.getItem(KEY);
+    const s = localStorage.getItem(SETTINGS_KEY);
     raw = s ? JSON.parse(s) : null;
   } catch {
     /* corrupt or unavailable storage: defaults */
@@ -69,7 +69,7 @@ export function loadSettings(locationCandleMins?: number): Settings {
 
 export function saveSettings(s: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
   } catch {
     /* storage full / disabled: settings stay in memory for this session */
   }

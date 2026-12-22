@@ -1,0 +1,448 @@
+/*
+ * Ohel Shmuel part of `npm run verify:browser` (called by verify-browser.cjs).
+ *
+ * Everything runs on fixture JSON built from tests/fixtures/ohel-shmuel/ (the picture of
+ * 22 Dec 2026), so it keeps working after the published times move on.
+ */
+'use strict';
+
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const BASE_PATH = '/Zmanim-FrenchHill/';
+const NOON = '2026-12-22T12:00:00+02:00'; // the picture's own day (Tuesday)
+
+async function fixtures(ROOT) {
+  const dir = path.join(ROOT, 'tests', 'fixtures', 'ohel-shmuel');
+  const lib = await import(require('node:url').pathToFileURL(path.join(ROOT, 'scripts', 'lib', 'ohel-shmuel.mjs')).href);
+  const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+  const normal = read('2026-12-22.expected.json');
+  const changes = lib.buildFile(read('changes.extraction.json'), { source: normal.source, now: new Date('2026-12-22T12:00:00Z'), extractedBy: 'fixture' });
+  const quiet = { ...normal, announcements: [] };
+  // The most the updater accepts: every slot of the expanded card in use, 20 long announcements.
+  const w = normal.weekday;
+  const pad = (n) => String(n).padStart(2, '0');
+  const full = {
+    ...normal,
+    weekday: [
+      ...Array.from({ length: 16 }, (_, i) => ({ ...w[i % 11], id: `s${i}`, days: 'daily', time: `${pad(6 + Math.floor(i / 5))}:${pad((i % 5) * 12)}` })),
+      ...w.slice(11, 14),
+      ...Array.from({ length: 12 }, (_, i) => ({ ...w[14], id: `m${i}`, time: `${pad(17 + Math.floor(i / 2))}:${(i % 2) * 3}5` })),
+    ],
+    announcements: Array.from({ length: 20 }, (_, i) => ({ id: `x${i}`, kind: i ? 'notice' : 'alert', he: 'הודעה ארוכה במיוחד לציבור המתפללים '.repeat(6).trim() })),
+  };
+  const errors = lib.validateFile(changes).concat(lib.validateFile(quiet), lib.validateFile(full));
+  if (errors.length) throw new Error(`fixtures do not pass the updater's own checks: ${errors.join('; ')}`);
+  return { normal, changes, quiet, full, picture: fs.readFileSync(path.join(dir, '2026-12-22.jpg')) };
+}
+
+/** Card + strip readout. */
+function readShul() {
+  const t = (el, sel) => el.querySelector(sel).textContent;
+  const vis = (el) => el.getBoundingClientRect().height > 0;
+  const ann = document.querySelector('#ann');
+  return {
+    state: document.querySelector('#shul').dataset.state,
+    ctx: document.querySelector('#shul-ctx').textContent,
+    next: document.querySelector('#shul-next').textContent,
+    badge: vis(document.querySelector('#shul-alert')),
+    stale: document.querySelector('#shul-stale').textContent,
+    msg: document.querySelector('#shul-msg-title').textContent,
+    rows: [...document.querySelectorAll('.mi:not([hidden])')].map((li) => {
+      const time = li.querySelector('.mi-time');
+      return {
+        text: `${t(li, '.mi-label')} ${t(li, '.t-main')}${t(li, '.t-suf')}`,
+        room: t(li, '.mi-room'),
+        tag: t(li, '.mi-tag'),
+        flag: t(li, '.mi-flag'),
+        old: t(li, '.t-old'),
+        next: li.classList.contains('is-next'),
+        struck: getComputedStyle(time).textDecorationLine.includes('line-through') && Number(getComputedStyle(time).opacity) < 0.7,
+      };
+    }),
+    strip: vis(ann) && {
+      text: document.querySelector('#ann-text').textContent.replace(/\u00A0/g, ' '),
+      pos: document.querySelector('#ann-pos').textContent,
+      kind: ann.dataset.kind,
+      mark: vis(document.querySelector('#ann-mark')),
+      bg: getComputedStyle(ann).backgroundColor,
+      btns: [...document.querySelectorAll('.ann-btn')].map((b) => b.getBoundingClientRect()).map((r) => [Math.round(r.width), Math.round(r.height)]),
+    },
+    overlays: ['#overlay', '#shul-overlay', '#photo'].filter((s) => !document.querySelector(s).hidden),
+  };
+}
+
+/** Expanded card readout + fit audit. */
+function readOverlay() {
+  const card = document.querySelector('.sov-card');
+  const cr = card.getBoundingClientRect();
+  const problems = [];
+  if (cr.left < 0 || cr.top < 0 || cr.right > innerWidth || cr.bottom > innerHeight) problems.push('card outside the screen');
+  if (card.scrollHeight > card.clientHeight + 1 || card.scrollWidth > card.clientWidth + 1) problems.push('card content cut off');
+  const foot = document.querySelector('#sov-foot').getBoundingClientRect();
+  for (const li of card.querySelectorAll('.sov-list > li:not([hidden])')) {
+    const r = li.getBoundingClientRect();
+    if (r.bottom > foot.top + 1) problems.push(`"${li.textContent}" runs into the footer`);
+    const kids = [...li.children].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getBoundingClientRect());
+    for (const k of kids) {
+      if (k.right > r.right + 1 || k.left < r.left - 1) problems.push(`"${li.textContent}" spills sideways`);
+      if (k.height > r.height + 1) problems.push(`"${li.textContent}" taller than its row`);
+    }
+  }
+  const list = document.querySelector('#sov-ann-list');
+  const col = (i) =>
+    [...document.querySelectorAll('.sov-list')[i].querySelectorAll('li:not([hidden])')].map((li) => ({
+      kind: li.className.split(' ')[0],
+      he: li.querySelector('.ov-he').textContent,
+      cut: li.querySelector('.ov-he').scrollWidth > li.querySelector('.ov-he').clientWidth + 1,
+      room: li.querySelector('.ov-room').textContent,
+      day: li.querySelector('.ov-days').textContent,
+      flag: li.querySelector('.mi-flag').textContent,
+      time: li.querySelector('.t-main').textContent,
+      old: li.querySelector('.t-old').textContent,
+      next: li.classList.contains('is-next'),
+    }));
+  return {
+    open: !document.querySelector('#shul-overlay').hidden,
+    day: document.querySelector('#sov-day').textContent,
+    left: col(0),
+    right: col(1),
+    ann: [...document.querySelectorAll('#sov-ann-list li:not([hidden])')].map((li) => `${li.dataset.kind}: ${li.textContent}`),
+    annScrolls: list.scrollHeight > list.clientHeight + 1,
+    foot: document.querySelector('#sov-foot').textContent,
+    photoBtn: document.querySelector('#sov-photo').getBoundingClientRect().height,
+    problems: [...new Set(problems)],
+  };
+}
+
+async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwork, trackConsole, auditLayout, animatedElements }) {
+  const fx = await fixtures(ROOT);
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: true, serviceWorkers: 'block' });
+  await mockNetwork(ctx, []);
+  let body = JSON.stringify(fx.normal);
+  let status = 200;
+  await ctx.route('**/shuls/ohel-shmuel.json', (r) => r.fulfill({ status, contentType: 'application/json', body }));
+  let photoRequests = 0;
+  await ctx.route('https://smart-bell.net/**', (r) => {
+    photoRequests++;
+    return r.fulfill({ status: 200, contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' }, body: fx.picture });
+  });
+  const errors = [];
+  const page = await ctx.newPage();
+  trackConsole(page, errors);
+  const cdp = await ctx.newCDPSession(page);
+
+  const go = async (at, file) => {
+    if (file) body = JSON.stringify(file);
+    await page.goto(`${URL_BASE}?at=${encodeURIComponent(at)}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => !/Loading/.test(document.querySelector('#shul-msg-title').textContent) || document.querySelector('#shul').dataset.state === 'ok');
+    return page.evaluate(readShul);
+  };
+  const audit = async (name) => {
+    const problems = await page.evaluate(auditLayout);
+    check(`${tag} shul: ${name}: zero overflow / clipping`, problems.length === 0, problems.slice(0, 4).join('; '));
+    await page.screenshot({ path: path.join(OUT, `${tag}-shul-${name.replace(/[^a-z0-9]+/gi, '-')}.png`) });
+  };
+  const swipe = async (sel, dx, dy = 0) => {
+    const b = await page.locator(sel).boundingBox();
+    const x = b.x + b.width / 2;
+    const y = b.y + b.height / 2;
+    const send = (type, px, py) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y: py }] });
+    await send('touchStart', x, y);
+    for (let i = 1; i <= 4; i++) await send('touchMove', x + (dx * i) / 4, y + (dy * i) / 4);
+    await send('touchEnd');
+    await page.waitForTimeout(60);
+  };
+  const texts = (s) => s.rows.map((r) => r.text).join();
+
+  // ---- which schedule
+  let s = await go('2026-12-22T14:20:00+02:00', fx.normal);
+  check(
+    `${tag} shul card: weekday, next 4 from now, countdown, rooms`,
+    s.state === 'ok' && s.ctx === 'Weekday' && s.next === 'in 2h 5m' && texts(s) === 'Mincha 4:25PM,Maariv 5:05PM,Maariv 6:05PM,Maariv 7:30PM' && s.rows[0].next && s.rows[0].room === 'בהיכל' && !s.badge && !s.stale,
+    JSON.stringify(s.rows),
+  );
+  check(`${tag} strip: first announcement, no alert look`, s.strip && s.strip.pos === '1/6' && s.strip.kind === 'shiur' && !s.strip.mark && s.strip.text.endsWith('· 09:30 (במקלט)'), JSON.stringify(s.strip));
+  await audit('weekday');
+  s = await go('2026-12-22T23:20:00+02:00');
+  check(`${tag} shul card: after the last Maariv, tomorrow's Shacharit`, texts(s) === 'Shacharit 6:09AM,Shacharit 6:20AM,Shacharit 6:45AM,Shacharit 7:10AM' && s.rows.every((r) => r.tag === 'Tomorrow'), JSON.stringify(s.rows));
+  await audit('late night');
+  s = await go('2026-12-25T08:40:00+02:00');
+  check(`${tag} shul card: Friday list, then Erev Shabbat Mincha; note that the picture is from 22 Dec`, s.ctx === 'Friday' && s.stale === 'Shul times from 22 Dec' && texts(s) === 'Shacharit 8:50AM,Shacharit 9:10AM,Shacharit 9:30AM,Erev Shabbat Mincha 4:30PM', JSON.stringify(s));
+  await audit('friday');
+  s = await go('2026-12-25T16:05:57+02:00');
+  const before = s.ctx;
+  await page.waitForFunction(() => document.querySelector('#shul-ctx').textContent === 'Erev Shabbat', null, { timeout: 6000 }).catch(() => {});
+  s = await page.evaluate(readShul);
+  check(`${tag} shul card: switches to the Shabbat list at candle lighting (live, 16:06)`, before === 'Friday' && s.ctx === 'Erev Shabbat' && s.rows[1].tag === 'Shabbat', `${before} → ${s.ctx}`);
+  await audit('erev shabbat');
+  s = await go('2026-12-26T15:00:00+02:00');
+  check(`${tag} shul card: Shabbat afternoon`, s.ctx === 'Shabbat · ויחי' && texts(s) === 'Mincha 3:56PM,Mincha 4:06PM,Maariv 5:21PM,Maariv 5:31PM', JSON.stringify(s));
+  await audit('shabbat');
+  s = await go('2026-12-26T18:20:57+02:00');
+  const lastCtx = s.ctx;
+  await page.waitForFunction(() => document.querySelector('#shul-ctx').textContent === 'Motzei Shabbat', null, { timeout: 6000 }).catch(() => {});
+  s = await page.evaluate(readShul);
+  check(`${tag} shul card: after the last Shabbat line, the weekday list (live, 18:21)`, lastCtx === 'Shabbat · ויחי' && s.ctx === 'Motzei Shabbat' && s.rows[0].text === 'Maariv 7:30PM', `${lastCtx} → ${s.ctx} ${texts(s)}`);
+  await audit('motzei shabbat');
+
+  // ---- canceled / changed minyanim, alerts
+  s = await go('2026-12-22T06:30:00+02:00', fx.changes);
+  check(
+    `${tag} canceled minyan: struck through, dimmed, tagged, and never "next"`,
+    s.rows[0].text === 'Shacharit 6:45AM' && s.rows[0].flag === 'Canceled' && s.rows[0].struck && !s.rows[0].next && s.rows[1].next && s.next === 'in 40m',
+    JSON.stringify(s.rows),
+  );
+  check(`${tag} alert badge in the shul card header`, s.badge);
+  const calmBg = 'rgb(255, 250, 241)';
+  check(`${tag} strip: the alert comes first, highlighted with "!"`, s.strip.kind === 'alert' && s.strip.mark && s.strip.bg !== calmBg && s.strip.pos === '1/6' && s.strip.text.includes('06:45'), JSON.stringify(s.strip));
+  await audit('canceled');
+  s = await go('2026-12-22T14:20:00+02:00');
+  check(`${tag} changed minyan: new time, old time struck, tagged, countdown to the new time`, s.rows[0].text === 'Mincha 4:40PM' && s.rows[0].old === '4:25' && s.rows[0].flag === 'Changed' && s.rows[0].next && s.next === 'in 2h 20m', JSON.stringify(s.rows[0]));
+  await audit('changed');
+  await page.evaluate(() => localStorage.setItem('frenchhill-board:settings:v1', JSON.stringify({ theme: 'dark', timeFormat: '24h' })));
+  s = await go('2026-12-22T14:20:00+02:00');
+  check(`${tag} 24h setting reaches the shul card`, s.rows[0].text === 'Mincha 16:40' && s.rows[0].old === '16:25', JSON.stringify(s.rows[0]));
+  await audit('changed dark 24h');
+  await page.evaluate(() => localStorage.removeItem('frenchhill-board:settings:v1'));
+  s = await go('2026-12-23T06:30:00+02:00');
+  check(`${tag} the next day: change, badge and alerts are gone, the date note appears`, s.rows[0].flag === '' && s.rows[0].next && !s.badge && s.strip.kind === 'shiur' && s.strip.pos === '1/4' && s.stale === 'Shul times from 22 Dec', JSON.stringify(s));
+
+  // ---- strip: buttons and touch
+  s = await go(NOON, fx.changes);
+  const kinds = [];
+  const wide = s.strip.btns.every(([w, h]) => w >= 44 && h >= 44);
+  for (let i = 0; i < 6; i++) {
+    kinds.push((await page.evaluate(readShul)).strip.kind);
+    await page.tap('#ann-next');
+  }
+  s = await page.evaluate(readShul);
+  check(`${tag} strip: ‹ › are at least 44 px, › walks alert → shiur → notice → mazal tov and wraps`, wide && kinds.join() === 'alert,alert,shiur,shiur,notice,mazalTov' && s.strip.pos === '1/6', `${JSON.stringify(s.strip.btns)} ${kinds.join()}`);
+  await page.tap('#ann-prev');
+  const back = (await page.evaluate(readShul)).strip.pos;
+  await page.tap('#ann-next');
+  await swipe('#ann-body', -120);
+  const left = (await page.evaluate(readShul)).strip.pos;
+  await swipe('#ann-body', -120);
+  await swipe('#ann-body', 120);
+  await swipe('#ann-body', 120);
+  const right = (await page.evaluate(readShul)).strip.pos;
+  await swipe('#ann-body', 12);
+  s = await page.evaluate(readShul);
+  check(`${tag} strip: a touch swipe moves exactly one item (left = next, right = back), a tap none`, back === '6/6' && left === '2/6' && right === '1/6' && s.strip.pos === '1/6', `${back} ${left} ${right} ${s.strip.pos}`);
+  await page.tap('#ann-text');
+  s = await page.evaluate(readShul);
+  check(`${tag} strip: using it opens no card`, s.overlays.length === 0, s.overlays.join());
+  await page.tap('#ann-next');
+  await page.waitForTimeout(50);
+  await audit('long alert');
+  check(`${tag} shul: zero CSS animations / transitions`, (await page.evaluate(animatedElements)).length === 0);
+
+  s = await go(NOON, fx.quiet);
+  check(`${tag} no announcements: strip hidden, one more minyan on the card`, s.strip === false && s.rows.length === 5, `${s.rows.length} rows`);
+  await audit('no announcements');
+
+  // ---- expanded card
+  await go('2026-12-22T14:20:00+02:00', fx.changes);
+  const t0 = Date.now();
+  await page.tap('#shul');
+  await page.waitForSelector('#shul-overlay:not([hidden])', { timeout: 1000 });
+  let o = await page.evaluate(readOverlay);
+  const items = (c) => c.filter((l) => l.kind === 'ov-item');
+  check(
+    `${tag} expanded card: today's full weekday list with rooms, day rules, marks, all announcements; fits`,
+    o.day === 'Today · Tuesday' && items(o.left).length === 9 && items(o.right).length === 11 && o.ann.length === 6 && !o.annScrolls && o.problems.length === 0 &&
+      items(o.left)[2].flag === 'בוטל' && items(o.right)[2].flag === 'שונה' && items(o.right)[2].time === '4:40' && items(o.right)[2].old === '4:25' && items(o.right)[2].next &&
+      items(o.right)[0].day === 'Sun–Thu' && items(o.left)[0].room === 'בסוכה' && o.ann[0].startsWith('alert: ') && !items(o.left).some((l) => l.cut),
+    `${o.day}; ${items(o.left).length}+${items(o.right).length} lines; ${o.ann.length} announcements; ${o.problems.join('; ')} ${items(o.left).concat(items(o.right)).filter((l) => l.cut).map((l) => l.he).join()}`,
+  );
+  check(`${tag} expanded card: "Updated <date time>" footer, photo button ≥ 44 px`, o.foot.startsWith('Updated 22 Dec 2026, 12:33 PM') && o.photoBtn >= 44, `${o.foot} / ${o.photoBtn}`);
+  await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay.png`) });
+  await page.waitForTimeout(Math.max(0, 16_800 - (Date.now() - t0)));
+  const still = await page.isVisible('#shul-overlay');
+  await page.waitForSelector('#shul-overlay', { state: 'hidden', timeout: 3000 }).catch(() => {});
+  const secs = (Date.now() - t0) / 1000;
+  check(`${tag} expanded card closes itself after ~18 s`, still && secs >= 17.9 && secs <= 19.5, `${secs.toFixed(1)} s`);
+  const open = () => page.tap('#shul').then(() => page.waitForSelector('#shul-overlay:not([hidden])', { timeout: 1000 }));
+  const closed = () => page.evaluate(() => document.querySelector('#shul-overlay').hidden);
+  await open();
+  await page.tap('#sov-day');
+  const inside = !(await closed());
+  await page.tap('#sov-close');
+  const x = await closed();
+  await open();
+  await page.touchscreen.tap(3, 3);
+  const outside = await closed();
+  await open();
+  await page.keyboard.press('Escape');
+  check(`${tag} expanded card: a tap inside keeps it; ✕, a tap outside and Escape close it`, inside && x && outside && (await closed()), `${inside} ${x} ${outside}`);
+  await go('2026-12-26T11:00:00+02:00', fx.normal);
+  await open();
+  o = await page.evaluate(readOverlay);
+  check(`${tag} expanded card on Shabbat: whole Shabbat list, candle lighting, tzeit, notes; fits`, o.day === 'Shabbat · ויחי · Candles 4:06 PM · Tzeit 5:21 PM' && items(o.left).length === 6 && items(o.right).length === 10 && o.left.filter((l) => l.kind === 'ov-note').length === 2 && o.problems.length === 0, `${o.day}; ${o.problems.join('; ')}`);
+  await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay-shabbat.png`) });
+  await go(NOON, fx.full);
+  await audit('full lists');
+  await open();
+  o = await page.evaluate(readOverlay);
+  check(`${tag} expanded card with the longest lists the updater accepts: still fits`, items(o.left).length === 16 && items(o.right).length === 15 && o.ann.length === 20 && o.problems.length === 0, o.problems.join('; '));
+  await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay-full.png`) });
+
+  // ---- shul photo
+  await go(NOON, fx.normal);
+  await open();
+  const idle = photoRequests;
+  await page.tap('#sov-photo');
+  await page.waitForFunction(() => document.querySelector('#photo-img').naturalWidth > 0 && !document.querySelector('#photo-img').hidden, null, { timeout: 5000 }).catch(() => {});
+  const ph = await page.evaluate(() => {
+    const r = document.querySelector('#photo-img').getBoundingClientRect();
+    return { open: !document.querySelector('#photo').hidden, card: document.querySelector('#shul-overlay').hidden, w: document.querySelector('#photo-img').naturalWidth, fits: r.width > innerWidth * 0.8 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5, msg: document.querySelector('#photo-msg').textContent };
+  });
+  check(`${tag} shul photo: downloaded only on tap, full screen, fitted`, idle === 0 && photoRequests === 1 && ph.open && ph.card && ph.w === 1920 && ph.fits && ph.msg === '', JSON.stringify({ idle, photoRequests, ...ph }));
+  await page.screenshot({ path: path.join(OUT, `${tag}-shul-photo.png`) });
+  if (viewport.width === 800) {
+    const p0 = Date.now();
+    await page.waitForSelector('#photo', { state: 'hidden', timeout: 33_000 }).catch(() => {});
+    const ps = (Date.now() - p0) / 1000;
+    check(`${tag} shul photo closes itself after ~30 s`, ps > 26 && ps < 31.5, `${ps.toFixed(1)} s after the check above`);
+    await open();
+    await page.tap('#sov-photo');
+  }
+  await page.tap('#photo-close');
+  check(`${tag} shul photo: ✕ closes it and frees the picture`, await page.evaluate(() => document.querySelector('#photo').hidden && !document.querySelector('#photo-img').hasAttribute('src')));
+
+  // ---- broken data must not touch the rest of the board
+  check(`${tag} shul: zero console errors so far`, errors.length === 0, errors.join(' | '));
+  for (const [name, st, b] of [['missing', 404, 'nope'], ['invalid', 200, '{"schemaVersion":1,"weekday":[]}']]) {
+    status = st;
+    body = b;
+    s = await go(NOON);
+    const rows = await page.evaluate(() => document.querySelectorAll('#list .row:not([hidden])').length);
+    check(`${tag} ${name} JSON: calm message, no strip, zmanim unaffected`, s.state === 'msg' && s.msg === 'Shul times unavailable' && s.strip === false && rows >= 13, `${s.msg}, ${rows} zmanim`);
+    await audit(`${name} json`);
+    await page.tap('#shul');
+    check(`${tag} ${name} JSON: the card opens nothing`, (await page.evaluate(readShul)).overlays.length === 0);
+  }
+  await browser.close();
+
+  if (viewport.width === 800) await verifyPhotoOffline({ tag, URL_BASE, fx, check, mockNetwork });
+}
+
+/** The photo's own cache fallback needs a real server and the browser's real HTTP cache (request mocking turns it off). */
+async function verifyPhotoOffline({ tag, URL_BASE, fx, check, mockNetwork }) {
+  let hits = 0;
+  const server = http.createServer((req, res) => {
+    const headers = { 'access-control-allow-origin': '*', etag: '"p1"', 'last-modified': 'Tue, 22 Dec 2026 10:33:27 GMT' };
+    if (req.url === '/shul.json') return res.writeHead(200, { ...headers, 'content-type': 'application/json' }).end();
+    hits++;
+    if (req.headers['if-none-match'] === '"p1"') return res.writeHead(304, headers).end();
+    return res.writeHead(200, { ...headers, 'content-type': 'image/jpeg' }).end(fx.picture);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const sourceUrl = `http://localhost:${server.address().port}/0.jpg`;
+  const browser = await chromium.launch();
+  try {
+    const run = async (steps) => {
+      const ctx = await browser.newContext({ viewport: { width: 800, height: 480 }, serviceWorkers: 'block' });
+      const page = await ctx.newPage();
+      // Page-level stand-in for the JSON and the weather (no Playwright routes: they would disable the HTTP cache).
+      await page.addInitScript((file) => {
+        const real = window.fetch;
+        window.fetch = (u, init) => {
+          const url = String(u);
+          if (url.includes('ohel-shmuel.json')) return Promise.resolve(new Response(file, { headers: { 'content-type': 'application/json' } }));
+          if (url.includes('open-meteo')) return Promise.reject(new Error('no weather here'));
+          return real(u, init);
+        };
+      }, JSON.stringify({ ...fx.normal, sourceUrl }));
+      await page.goto(`${URL_BASE}?at=${encodeURIComponent(NOON)}`, { waitUntil: 'load' });
+      await page.waitForFunction(() => document.querySelector('#shul').dataset.state === 'ok');
+      const show = async () => {
+        await page.click('#shul');
+        await page.click('#sov-photo');
+        await page.waitForFunction(() => !document.querySelector('#photo-img').hidden || /needs internet/.test(document.querySelector('#photo-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+        const r = await page.evaluate(() => ({ img: !document.querySelector('#photo-img').hidden, msg: document.querySelector('#photo-msg').textContent, note: document.querySelector('#photo-note').textContent }));
+        await page.click('#photo-close');
+        return r;
+      };
+      const out = await steps(ctx, show);
+      await ctx.close();
+      return out;
+    };
+    const never = await run(async (ctx, show) => {
+      await ctx.setOffline(true);
+      return show();
+    });
+    check(`${tag} shul photo offline, never opened before: "Photo needs internet"`, !never.img && never.msg === 'Photo needs internet', JSON.stringify(never));
+    const cached = await run(async (ctx, show) => {
+      const live = await show();
+      await ctx.setOffline(true);
+      return { live, off: await show() };
+    });
+    check(`${tag} shul photo offline after an earlier look: the browser's saved copy, labelled`, cached.live.img && cached.live.note === '' && cached.off.img && /Saved copy/.test(cached.off.note) && hits === 1, JSON.stringify({ hits, ...cached }));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+/**
+ * New times reach a running, untouched board: a second deploy (new JSON → new service worker) is
+ * found by the half-hourly check and the page reloads itself — but not while a card is open.
+ */
+async function verifyUpdate({ ROOT, check, mockNetwork }) {
+  const fx = await fixtures(ROOT);
+  const dist = path.join(ROOT, 'dist');
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+  let deploy = 1;
+  const server = http.createServer((req, res) => {
+    const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(BASE_PATH, '') || 'index.html';
+    const file = path.join(dist, rel);
+    if (!file.startsWith(dist) || !fs.existsSync(file)) return res.writeHead(404).end();
+    let data = fs.readFileSync(file);
+    if (rel === 'shuls/ohel-shmuel.json') data = JSON.stringify(deploy === 1 ? fx.normal : fx.changes);
+    if (rel === 'sw.js') data = data.toString().replace(/const VERSION = "\w+"/, `const VERSION = "deploy${deploy}"`);
+    return res.writeHead(200, { 'content-type': types[path.extname(rel)] || 'application/octet-stream', 'cache-control': 'no-store' }).end(data);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://localhost:${server.address().port}${BASE_PATH}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zmanim-update-'));
+  const ctx = await chromium.launchPersistentContext(dir, { viewport: { width: 1024, height: 600 }, serviceWorkers: 'allow' });
+  try {
+    await mockNetwork(ctx, []);
+    const page = ctx.pages()[0] || (await ctx.newPage());
+    // Speed up only the half-hourly timer; everything else keeps real time.
+    await page.addInitScript(() => {
+      const real = window.setInterval;
+      window.setInterval = (fn, ms, ...a) => real(fn, ms === 30 * 60_000 ? 1500 : ms, ...a);
+    });
+    await page.goto(`${url}?at=${encodeURIComponent(NOON)}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => Boolean(navigator.serviceWorker.controller)));
+    await page.waitForFunction(() => document.querySelector('#shul').dataset.state === 'ok');
+    const cacheNames = await page.evaluate(() => caches.keys());
+    check('update: the cache name is this board’s own', cacheNames.join() === 'frenchhill-board-deploy1', cacheNames.join());
+    // A neighbour board's cache on the same origin must survive our clean-up.
+    await page.evaluate(() => caches.open('zmanim-board-neighbour').then((c) => c.put('x', new Response('x'))));
+    const first = (await page.evaluate(readShul)).strip.kind;
+    await page.click('#shul');
+    deploy = 2;
+    await page.waitForTimeout(5000);
+    const whileOpen = await page.evaluate(() => !document.querySelector('#shul-overlay').hidden);
+    await page.click('#sov-close');
+    await page.waitForFunction(() => document.querySelector('#ann').dataset.kind === 'alert', null, { timeout: 15_000 }).catch(() => {});
+    const s = await page.evaluate(readShul);
+    const names = await page.evaluate(() => caches.keys());
+    check('update: a new deploy reaches a running board by itself, after the open card is closed', first === 'shiur' && whileOpen && s.strip.kind === 'alert' && s.badge, `${first} → ${s.strip.kind}, card stayed open: ${whileOpen}`);
+    check('update: old cache removed, the neighbour board’s cache untouched', names.sort().join() === 'frenchhill-board-deploy2,zmanim-board-neighbour', names.join());
+  } finally {
+    await ctx.close();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+module.exports = { verifyShul, verifyUpdate };

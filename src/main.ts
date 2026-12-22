@@ -1,11 +1,16 @@
 import './polyfills'; // must stay first: patches built-ins before @hebcal/core runs
 import './style.css';
+import { AnnouncementStrip } from './announcements-ui';
 import { arcProgress } from './arc';
 import { EMPTY_HEADER, getHeaderInfo, type HeaderInfo } from './calendar';
-import { DAILY_RELOAD_HOUR, DAILY_RELOAD_MIN_UPTIME_MS, OVERLAY_MS, SETTINGS_IDLE_MS } from './config';
+import { DAILY_RELOAD_HOUR, DAILY_RELOAD_MIN_UPTIME_MS, OVERLAY_MS, SETTINGS_IDLE_MS, SHUL_OVERLAY_MS } from './config';
 import { PRESETS, loadLocation, saveLocation, toLocation, type BoardLocation } from './location';
 import { LocationLookup, LookupError, type SearchResult } from './lookup';
+import { PhotoView } from './photo-view';
 import { loadSettings, parseSettings, saveSettings, withSetting, type Settings } from './settings';
+import { getShulCard, getShulOverlay, visibleAnnouncements } from './shul';
+import { ShulService } from './shul-service';
+import { CARD_ROWS, ShulUI } from './shul-ui';
 import { phaseTheme, skyPhase } from './sky';
 import { registerServiceWorker } from './sw-register';
 import { nextTickDelay, setBoardTimeZone, zonedParts } from './time';
@@ -40,6 +45,11 @@ const wakeLock = new WakeLockKeeper();
 // Weather age is measured in real time (not the simulated `?at=` clock).
 const weather = new WeatherService(place, (w) => ui.renderWeather(w, Date.now()));
 const lookup = new LocationLookup();
+const shulUi = new ShulUI();
+const strip = new AnnouncementStrip();
+const photo = new PhotoView();
+// Ohel Shmuel times (public/shuls/, precached by the SW): re-render once they arrive.
+const shul = new ShulService(import.meta.env.BASE_URL, () => forceRefresh());
 /** Latest search results (at most 6), replaced on each search. */
 let searchResults: SearchResult[] = [];
 
@@ -51,6 +61,9 @@ let headerKey = '';
 let tickTimer: ReturnType<typeof setTimeout> | undefined;
 let overlayTimer: ReturnType<typeof setTimeout> | undefined;
 let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+let shulOverlayTimer: ReturnType<typeof setTimeout> | undefined;
+/** Something is open on top of the board: no reload now. */
+const isBusy = (): boolean => ui.overlayZman !== null || shulUi.overlayOpen || photo.isOpen || !ui.settingsPanel.hidden;
 
 // ---------------------------------------------------------------------------
 // Rendering
@@ -94,17 +107,45 @@ function refresh(now: number): void {
   wakeLock.ensure();
 
   // Next full refresh: the next minute boundary, the next zman, or the next Netz/Shkiah —
-  // whichever comes first.
+  // whichever comes first. (Minyan times are whole minutes, so minute boundaries cover them.)
   const nextMinute = now - (now % 60_000) + 60_000;
   nextRefreshAt = win ? Math.min(nextMinute, s.next.time, win.end) : Math.min(nextMinute, s.next.time);
+
+  // Last, and fail-soft: a problem with the shul times must never stop the zmanim above.
+  try {
+    renderShul(now);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+/** Announcements strip, shul card and (when open) the expanded shul card. */
+function renderShul(now: number): void {
+  const fmt = settings.timeFormat;
+  const st = shul.state;
+  if (st.status !== 'ready') {
+    strip.render([]);
+    const loading = st.status === 'loading';
+    const sub = navigator.onLine ? 'Trying again shortly.' : 'Offline. They load when the connection is back.';
+    shulUi.renderCard({ kind: 'msg', title: loading ? 'Loading shul times…' : 'Shul times unavailable', sub: loading ? '' : sub }, now, fmt);
+    return;
+  }
+  const { cache: days } = st;
+  const announcements = visibleAnnouncements(days, now);
+  strip.render(announcements);
+  // The strip takes one row's height from the card.
+  const view = getShulCard(days, now, strip.visible ? CARD_ROWS - 1 : CARD_ROWS);
+  shulUi.renderCard({ kind: 'view', file: days.file, view }, now, fmt);
+  if (shulUi.overlayOpen) shulUi.renderOverlay(days.file, getShulOverlay(days, now), announcements, now, fmt);
 }
 
 /**
  * Memory-hygiene safety net for 24/7 uptime: reload once a day in the small hours, but only
- * when a service worker controls the page (so the reload is served from cache, even offline).
+ * when a service worker controls the page (so the reload is served from cache, even offline) and
+ * nothing is open on top of the board.
  */
 function maybeDailyReload(now: number): void {
-  if (clockOffset !== 0 || ui.overlayZman) return;
+  if (clockOffset !== 0 || isBusy()) return;
   if (Date.now() - startedAt < DAILY_RELOAD_MIN_UPTIME_MS) return;
   const min = Math.floor(now / 60_000);
   if (min === lastReloadCheckMin) return;
@@ -173,6 +214,7 @@ function openOverlayFor(id: string | null): void {
   if (!state || !id) return;
   const z = state.shown.zmanim.find((zm) => zm.id === id);
   if (!z) return;
+  closeShulOverlay();
   ui.openOverlay(z, state.isTomorrow, clock(), settings.timeFormat);
   scheduleTick(); // switch to 1 s ticks immediately if the tapped zman is < 1 h away
   clearTimeout(overlayTimer);
@@ -183,6 +225,30 @@ function closeOverlay(): void {
   clearTimeout(overlayTimer);
   overlayTimer = undefined;
   ui.closeOverlay();
+}
+
+/** Tap the shul card: today's full schedule and every announcement; closes itself after ~18 s. */
+function openShulOverlay(): void {
+  const st = shul.state;
+  if (st.status !== 'ready') return;
+  closeOverlay();
+  const now = clock();
+  shulUi.openOverlay(st.cache.file, getShulOverlay(st.cache, now), visibleAnnouncements(st.cache, now), now, settings.timeFormat);
+  clearTimeout(shulOverlayTimer);
+  shulOverlayTimer = setTimeout(closeShulOverlay, SHUL_OVERLAY_MS);
+}
+
+function closeShulOverlay(): void {
+  clearTimeout(shulOverlayTimer);
+  shulOverlayTimer = undefined;
+  shulUi.closeOverlay();
+}
+
+/** "View shul photo": the live lobby picture over the whole screen (closes itself after ~30 s). */
+function openPhoto(): void {
+  const st = shul.state;
+  closeShulOverlay();
+  photo.open(st.status === 'ready' ? st.cache.file.sourceUrl : '');
 }
 
 // ---------------------------------------------------------------------------
@@ -275,6 +341,7 @@ function armSettingsTimer(): void {
 
 function openSettings(): void {
   closeOverlay();
+  closeShulOverlay();
   ui.renderLocation(place);
   ui.setLocationMessage('');
   ui.renderSettings(settings, settingsStatus());
@@ -297,6 +364,13 @@ function closeSettings(): void {
 ui.list.addEventListener('click', (e) => openOverlayFor(ui.rowIdFromEvent(e.target)));
 ui.hero.addEventListener('click', () => openOverlayFor(state?.next.id ?? null));
 ui.overlay.addEventListener('click', closeOverlay);
+shulUi.card.addEventListener('click', openShulOverlay);
+// The expanded shul card stays open while it is read: only ✕ or a tap outside it closes it.
+shulUi.overlay.addEventListener('click', (e) => {
+  if (!(e.target instanceof Element)) return;
+  if (e.target.closest('#sov-photo')) openPhoto();
+  else if (e.target === shulUi.overlay || e.target.closest('#sov-close')) closeShulOverlay();
+});
 ui.settingsBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   openSettings();
@@ -344,11 +418,14 @@ ui.locForm.addEventListener('submit', (e) => {
 ui.locInput.addEventListener('input', armSettingsTimer);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    photo.close();
+    closeShulOverlay();
     closeOverlay();
     closeSettings();
   } else if (e.key === 'Enter' || e.key === ' ') {
     const el = document.activeElement;
     if (el === ui.hero) openOverlayFor(state?.next.id ?? null);
+    else if (el === shulUi.card) openShulOverlay();
     else if (el instanceof HTMLElement && el.classList.contains('row')) openOverlayFor(el.dataset.id ?? null);
   }
 });
@@ -367,6 +444,7 @@ document.addEventListener('visibilitychange', () => {
 ui.setArcPlacement(settings.arc);
 ui.renderLocation(place);
 forceRefresh();
+shul.start();
 weather.start();
 wakeLock.start();
-registerServiceWorker();
+registerServiceWorker(isBusy);

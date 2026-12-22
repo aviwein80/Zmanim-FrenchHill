@@ -16,11 +16,11 @@ export interface BoardLocation {
 }
 
 export interface PresetCity extends BoardLocation {
-  /** Short region shown in the picker ("Israel", "NJ, USA" …); not persisted */
+  /** Short region shown in the picker ("Israel", "Jerusalem", "NJ, USA" …); not persisted */
   region: string;
 }
 
-export const LOCATION_KEY = 'zmanim-board:location:v1';
+export const LOCATION_KEY = 'frenchhill-board:location:v1';
 
 /** Zmanim need a real sunrise and sunset every day: stay well clear of the polar circles. */
 export const MAX_ABS_LATITUDE = 64;
@@ -35,8 +35,9 @@ function city(name: string, region: string, lat: number, lon: number, tzid: stri
 
 /** Built-in cities (no internet needed). The first entry is the default. */
 export const PRESETS: readonly PresetCity[] = [
-  city('Bet Shemesh', 'Israel', 31.747, 34.9881, IL),
+  city('French Hill', 'Jerusalem', 31.805, 35.24, IL),
   city('Jerusalem', 'Israel', 31.7683, 35.2137, IL),
+  city('Bet Shemesh', 'Israel', 31.747, 34.9881, IL),
   city("Modi'in", 'Israel', 31.8969, 35.0095, IL),
   city('Efrat', 'Israel', 31.6531, 35.1497, IL),
   city('Tel Aviv', 'Israel', 32.0853, 34.7818, IL),
@@ -69,10 +70,10 @@ export function isIsraelTz(tzid: string): boolean {
   return tzid === IL || tzid === 'Asia/Tel_Aviv';
 }
 
-/** 40 for Jerusalem & Bet Shemesh (their custom), 20 elsewhere in Israel, 18 in the diaspora. */
+/** 40 for Jerusalem (incl. French Hill) & Bet Shemesh (their custom), 20 elsewhere in Israel, 18 in the diaspora. */
 export function candleOffsetFor(name: string, il: boolean): number {
   if (!il) return 18;
-  return /jerusalem|yerushalayim|bet shemesh|beit shemesh/i.test(name) ? 40 : 20;
+  return /jerusalem|yerushalayim|french hill|הגבעה הצרפתית|bet shemesh|beit shemesh/i.test(name) ? 40 : 20;
 }
 
 /** Strip a preset (or anything wider) down to exactly the persisted fields. */

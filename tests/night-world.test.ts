@@ -6,7 +6,6 @@ import { parseSettings, settingValue, withSetting, DEFAULT_SETTINGS } from '../s
 import { SKY_PHASES, phaseTheme, skyPhase } from '../src/sky';
 import { civilDate, formatGregorian, formatTimeString, getBoardTimeZone, setBoardTimeZone, ymdToHebcalDate, type YMD } from '../src/time';
 import {
-  DEFAULT_PLACE,
   DayCache,
   computeDay,
   getBoardState,
@@ -21,6 +20,8 @@ const MIN = 60_000;
 const at = (iso: string): number => Date.parse(iso);
 const NIGHT = { rabbeinuTam: true, chatzotLayla: true };
 const place = (name: string) => makePlace(PRESETS.find((p) => p.name === name)!);
+/** The expected values below are MyZmanim's for Beit Shemesh, so they stay pinned to it. */
+const BET_SHEMESH = place('Bet Shemesh');
 const byId = (day: DaySchedule, id: ZmanId) => {
   const z = day.zmanim.find((x) => x.id === id);
   if (!z) throw new Error(`${id} missing on ${day.key}`);
@@ -43,12 +44,12 @@ const FRIDAY: YMD = { y: 2026, m: 12, d: 18 };
 const SUMMER: YMD = { y: 2027, m: 6, d: 21 };
 
 describe('night zmanim', () => {
-  const day = computeDay(SUNDAY, 40, DEFAULT_PLACE, NIGHT);
+  const day = computeDay(SUNDAY, 40, BET_SHEMESH, NIGHT);
 
   it('are off unless asked for, and each toggles independently', () => {
     expect(computeDay(SUNDAY, 40).zmanim.map((z) => z.id)).not.toContain('tzeitRT');
-    const rtOnly = computeDay(SUNDAY, 40, DEFAULT_PLACE, { rabbeinuTam: true, chatzotLayla: false }).zmanim.map((z) => z.id);
-    const clOnly = computeDay(SUNDAY, 40, DEFAULT_PLACE, { rabbeinuTam: false, chatzotLayla: true }).zmanim.map((z) => z.id);
+    const rtOnly = computeDay(SUNDAY, 40, BET_SHEMESH, { rabbeinuTam: true, chatzotLayla: false }).zmanim.map((z) => z.id);
+    const clOnly = computeDay(SUNDAY, 40, BET_SHEMESH, { rabbeinuTam: false, chatzotLayla: true }).zmanim.map((z) => z.id);
     expect(rtOnly.slice(-2)).toEqual(['tzeit', 'tzeitRT']);
     expect(clOnly.slice(-2)).toEqual(['tzeit', 'chatzotLayla']);
     expect(day.zmanim.slice(-3).map((z) => z.id)).toEqual(['tzeit', 'tzeitRT', 'chatzotLayla']);
@@ -67,32 +68,32 @@ describe('night zmanim', () => {
 
   it('Chatzot HaLayla = hebcal chatzotNight() of the coming night, rounded DOWN', () => {
     const cl = byId(day, 'chatzotLayla');
-    const next = new Zmanim(DEFAULT_PLACE.hebcal, ymdToHebcalDate({ y: 2026, m: 12, d: 14 }), false);
+    const next = new Zmanim(BET_SHEMESH.hebcal, ymdToHebcalDate({ y: 2026, m: 12, d: 14 }), false);
     expect(cl.exact).toBe(next.chatzotNight().getTime());
     expect(cl.time).toBe(Math.floor(cl.exact / MIN) * MIN);
     expect(hhmm(cl.time)).toBe('23:34');
     // Same instant the night arc puts at its apex (midpoint of Shkiah → next Netz).
-    const win = getSolarWindow(at('2026-12-13T20:00:00+02:00'), new DayCache(40, DEFAULT_PLACE, NIGHT));
+    const win = getSolarWindow(at('2026-12-13T20:00:00+02:00'), new DayCache(40, BET_SHEMESH, NIGHT));
     expect(Math.abs(win.mid - cl.exact)).toBeLessThan(1000);
   });
 
   it('Erev Shabbat with both on has 16 rows, chronological', () => {
-    const fri = computeDay(FRIDAY, 40, DEFAULT_PLACE, NIGHT);
+    const fri = computeDay(FRIDAY, 40, BET_SHEMESH, NIGHT);
     expect(fri.zmanim).toHaveLength(16);
     for (let i = 1; i < fri.zmanim.length; i++) expect(fri.zmanim[i].time).toBeGreaterThanOrEqual(fri.zmanim[i - 1].time);
   });
 
   it('"from Tzeit" candle lighting still sits right after Tzeit, before Rabbeinu Tam', () => {
-    const rh1 = computeDay({ y: 2026, m: 9, d: 12 }, 40, DEFAULT_PLACE, NIGHT);
+    const rh1 = computeDay({ y: 2026, m: 9, d: 12 }, 40, BET_SHEMESH, NIGHT);
     const ids = rh1.zmanim.map((z) => z.id);
     expect(ids.slice(-4)).toEqual(['tzeit', 'candles', 'tzeitRT', 'chatzotLayla']);
   });
 });
 
 describe('after-Tzeit countdown and rollover (Chatzot HaLayla before midnight, winter)', () => {
-  const cache = new DayCache(40, DEFAULT_PLACE, NIGHT);
-  const today = computeDay(SUNDAY, 40, DEFAULT_PLACE, NIGHT);
-  const tomorrow = computeDay({ y: 2026, m: 12, d: 14 }, 40, DEFAULT_PLACE, NIGHT);
+  const cache = new DayCache(40, BET_SHEMESH, NIGHT);
+  const today = computeDay(SUNDAY, 40, BET_SHEMESH, NIGHT);
+  const tomorrow = computeDay({ y: 2026, m: 12, d: 14 }, 40, BET_SHEMESH, NIGHT);
   const tzeit = byId(today, 'tzeit').time;
   const rt = byId(today, 'tzeitRT').time;
   const cl = byId(today, 'chatzotLayla').time;
@@ -129,9 +130,9 @@ describe('after-Tzeit countdown and rollover (Chatzot HaLayla before midnight, w
 });
 
 describe('Chatzot HaLayla after civil midnight (Israel summer, DST)', () => {
-  const cache = new DayCache(40, DEFAULT_PLACE, NIGHT);
-  const jun21 = computeDay(SUMMER, 40, DEFAULT_PLACE, NIGHT);
-  const jun22 = computeDay({ y: 2027, m: 6, d: 22 }, 40, DEFAULT_PLACE, NIGHT);
+  const cache = new DayCache(40, BET_SHEMESH, NIGHT);
+  const jun21 = computeDay(SUMMER, 40, BET_SHEMESH, NIGHT);
+  const jun22 = computeDay({ y: 2027, m: 6, d: 22 }, 40, BET_SHEMESH, NIGHT);
   const cl = byId(jun21, 'chatzotLayla');
 
   it('falls on the next civil day', () => {
@@ -232,7 +233,7 @@ describe('worldwide locations', () => {
   it('Israel vs diaspora: Erev Yom Tov candle lighting only where Yom Tov starts', () => {
     // Pesach VII ends in Israel; the diaspora lights again for Pesach VIII.
     const d = { y: 2027, m: 4, d: 28 };
-    expect(computeDay(d, 40, DEFAULT_PLACE).zmanim.some((z) => z.id === 'candles')).toBe(false);
+    expect(computeDay(d, 40, BET_SHEMESH).zmanim.some((z) => z.id === 'candles')).toBe(false);
     expect(computeDay(d, 18, place('New York')).zmanim.some((z) => z.id === 'candles')).toBe(true);
   });
 
@@ -249,7 +250,7 @@ describe('worldwide locations', () => {
 });
 
 describe('sky phases (auto theme)', () => {
-  const day = computeDay(SUNDAY, 40, DEFAULT_PLACE, NIGHT);
+  const day = computeDay(SUNDAY, 40, BET_SHEMESH, NIGHT);
   const a = day.sky;
 
   it('anchors are the displayed zman times', () => {

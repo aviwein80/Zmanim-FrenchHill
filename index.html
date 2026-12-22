@@ -8,8 +8,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-    <meta name="description" content="Offline zmanim board — Bet Shemesh by default, any city worldwide" />
-    <title>Zmanim Board</title>
+    <meta name="description" content="Offline zmanim board for French Hill, Jerusalem, with Ohel Shmuel davening times and announcements" />
+    <title>Zmanim Board — French Hill</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
@@ -55,23 +55,30 @@
         </button>
       </header>
 
+      <!-- Shul announcements: one line, one at a time. Hidden (no height at all) when there are none. -->
+      <section class="ann" id="ann" aria-label="Shul announcements" hidden>
+        <button class="ann-btn" id="ann-prev" type="button" aria-label="Previous announcement">‹</button>
+        <div class="ann-body" id="ann-body">
+          <span class="ann-mark" id="ann-mark" aria-label="Important" hidden>!</span>
+          <span class="ann-text" id="ann-text" dir="rtl" lang="he"></span>
+        </div>
+        <span class="ann-pos" id="ann-pos"></span>
+        <button class="ann-btn" id="ann-next" type="button" aria-label="Next announcement">›</button>
+      </section>
+
       <main class="main">
         <div class="left">
           <div class="now" id="clock" aria-label="Current time"><span class="t-main"></span><span class="t-suf"></span></div>
           <section class="hero" id="hero" role="button" tabindex="0" aria-label="Up next">
             <div class="hero-eyebrow">
               <span class="badge">Up next</span><span class="pill" id="hero-tomorrow" hidden>Tomorrow</span>
+              <span class="hero-he" id="hero-he" dir="rtl" lang="he"></span>
             </div>
-            <div class="hero-title">
-              <div class="hero-name"><span id="hero-name"></span> <span class="q" id="hero-q"></span></div>
-              <div class="hero-he" id="hero-he" dir="rtl" lang="he"></div>
-            </div>
-            <div class="hero-main">
-              <div class="hero-time" id="hero-time"><span class="t-main"></span><span class="t-suf"></span></div>
-              <div class="hero-alt" id="hero-alt" hidden><span class="alt-l"></span> — <span class="t-main"></span><span class="t-suf"></span></div>
-            </div>
+            <div class="hero-name"><span id="hero-name"></span> <span class="q" id="hero-q"></span></div>
             <div class="hero-foot">
               <div class="hero-cdwrap">
+                <div class="hero-time" id="hero-time"><span class="t-main"></span><span class="t-suf"></span></div>
+                <div class="hero-alt" id="hero-alt" hidden><span class="alt-l"></span> — <span class="t-main"></span><span class="t-suf"></span></div>
                 <div class="hero-bar" aria-hidden="true"><div class="hero-bar-fill" id="hero-bar"></div></div>
                 <div class="hero-countdown"><span class="lbl">in</span> <span id="hero-cd"></span></div>
               </div>
@@ -125,6 +132,17 @@
               </svg>
             </div>
           </section>
+          <!-- Ohel Shmuel davening times (tap = today's full schedule, announcements, shul photo). -->
+          <section class="shul" id="shul" data-state="msg" role="button" tabindex="0" aria-label="Ohel Shmuel davening times">
+            <div class="shul-head">
+              <span class="shul-name">Ohel Shmuel</span><span class="shul-he" dir="rtl" lang="he">אהל שמואל</span>
+              <span class="shul-alert" id="shul-alert" aria-label="Change in today's minyanim" hidden>!</span>
+              <span class="shul-ctx" id="shul-ctx"></span><span class="shul-next" id="shul-next"></span>
+            </div>
+            <div class="shul-stale" id="shul-stale" hidden></div>
+            <ol class="shul-items" id="shul-items"></ol>
+            <div class="shul-msg"><span class="shul-msg-title" id="shul-msg-title">Loading shul times…</span><span class="shul-msg-sub" id="shul-msg-sub"></span></div>
+          </section>
         </div>
 
         <ol class="list" id="list" aria-label="Today's zmanim"></ol>
@@ -141,6 +159,35 @@
         <div class="ov-rel"><span class="ov-rel-label" id="ov-rel-label"></span> <span class="ov-rel-val" id="ov-rel"></span></div>
         <div class="ov-hint">Tap anywhere to close</div>
       </div>
+    </div>
+
+    <!-- Tap the shul card: today's full schedule + all announcements; closes itself after ~18 s. -->
+    <div class="overlay shul-ov" id="shul-overlay" hidden>
+      <div class="card sov-card" role="dialog" aria-label="Ohel Shmuel davening times">
+        <div class="sov-head">
+          <span class="sov-name">Ohel Shmuel</span><span class="sov-he" dir="rtl" lang="he">אהל שמואל</span>
+          <span class="sov-day" id="sov-day"></span>
+          <button class="btn sov-photo" id="sov-photo" type="button">View shul photo</button>
+          <button class="x-btn" id="sov-close" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="sov-cols" id="sov-cols">
+          <ol class="sov-list"></ol>
+          <ol class="sov-list"></ol>
+          <section class="sov-ann" id="sov-ann">
+            <h3 class="sov-h"><span>Announcements</span><span dir="rtl" lang="he">הודעות</span></h3>
+            <ol class="sov-ann-list" id="sov-ann-list" dir="rtl" lang="he"></ol>
+          </section>
+        </div>
+        <div class="sov-foot" id="sov-foot"></div>
+      </div>
+    </div>
+
+    <!-- The shul's own lobby picture, downloaded only when asked for. -->
+    <div class="photo" id="photo" role="dialog" aria-label="Shul photo" hidden>
+      <img class="photo-img" id="photo-img" alt="Ohel Shmuel lobby screen" hidden />
+      <p class="photo-msg" id="photo-msg" aria-live="polite"></p>
+      <p class="photo-note" id="photo-note"></p>
+      <button class="x-btn photo-close" id="photo-close" type="button" aria-label="Close">✕</button>
     </div>
 
     <div class="settings" id="settings" hidden>

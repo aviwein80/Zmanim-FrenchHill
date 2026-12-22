@@ -24,6 +24,10 @@
  *      re-renders in America/New_York with diaspora candle lighting and New York weather, and
  *      survives an offline reload; city search (and its offline note); one-time geolocation
  *      (granted → named city; denied → calm message)
+ *   8. Ohel Shmuel (scripts/verify-shul.cjs, fixture JSON of 22 Dec 2026): the shul card on a
+ *      weekday / Friday / Shabbat, canceled + changed minyanim, the announcements strip (buttons,
+ *      touch swipe, hidden when empty), the expanded card (fits, ~18 s), the shul photo (live,
+ *      cached copy, offline), missing / broken JSON, and a new deploy reaching a running board
  *
  * Weather / geocoding APIs are answered by local mocks (deterministic; Open-Meteo rate-limits
  * shared CI IPs).
@@ -36,15 +40,21 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { verifyShul, verifyUpdate } = require('./verify-shul.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const URL_BASE = process.env.VERIFY_URL || 'http://localhost:4173/Zmanim1/';
+const URL_BASE = process.env.VERIFY_URL || 'http://localhost:4173/Zmanim-FrenchHill/';
 const OUT = path.join(ROOT, 'verify-output');
 const VIEWPORTS = [
   { width: 800, height: 480 },
   { width: 1024, height: 600 },
   { width: 1280, height: 800 },
 ];
+/**
+ * The run is split into independent parts, each its own process and browser, run side by side.
+ * One part alone: VERIFY_ONLY=800x480:shul npm run verify:browser
+ */
+const PARTS = VIEWPORTS.flatMap((v) => [`${v.width}x${v.height}:board`, `${v.width}x${v.height}:shul`]).concat('update');
 const MOMENTS = [
   ['weekday-morning', '2026-12-13T08:00:00+02:00'],
   ['night-rollover', '2026-12-13T21:10:00+02:00'],
@@ -55,7 +65,7 @@ const MOMENTS = [
   ['summer-dst', '2027-06-21T05:00:00+03:00'],
   ['rh-5788-from-tzeit-edge', '2027-10-02T18:59:30+03:00'],
   ['erev-pesach-two-holidays', '2027-04-21T10:00:00+03:00'],
-  ['under-a-minute', '2026-12-13T08:22:30+02:00'],
+  ['under-a-minute', '2026-12-13T08:21:30+02:00'],
   ['midday-12h-two-digit-hour', '2026-12-13T12:44:00+02:00'],
 ];
 // Settings variants audited at every moment (theme does not move layout, but cheap to cover).
@@ -64,8 +74,8 @@ const VARIANTS = [
   ['light-12h', { theme: 'light', timeFormat: '12h', candleMins: 40, arc: 'corner' }],
   ['dark-24h', { theme: 'dark', timeFormat: '24h', candleMins: 40, arc: 'corner' }],
 ];
-const SETTINGS_KEY = 'zmanim-board:settings:v1';
-const LOCATION_KEY = 'zmanim-board:location:v1';
+const SETTINGS_KEY = 'frenchhill-board:settings:v1';
+const LOCATION_KEY = 'frenchhill-board:location:v1';
 const NEW_YORK = { name: 'New York', lat: 40.7128, lon: -74.006, tzid: 'America/New_York', il: false, defaultCandleOffset: 18 };
 const PRIVACY_NOTE = 'Checks your location once to set your city, saves it on this device, and never tracks you again.';
 const COUNTDOWN_RE = /^(\d+h \d+m|\d+m \d+s|\d+s)$/;
@@ -142,6 +152,8 @@ function auditLayout() {
   for (const el of document.querySelectorAll('#app *')) {
     if (!visible(el) || el.closest('svg')) continue;
     const cs = getComputedStyle(el);
+    // The strip is one line by design: a long announcement ends in "…" (full text in the expanded card).
+    if (el.id === 'ann-text') continue;
     if ((cs.overflowX === 'hidden' || cs.textOverflow === 'ellipsis') && el.scrollWidth > el.clientWidth + 1) {
       problems.push(`${label(el)} text clipped (${el.scrollWidth} > ${el.clientWidth}): "${el.textContent.trim()}"`);
     }
@@ -153,6 +165,8 @@ function auditLayout() {
     ['.left', '.left > *'],
     ['#hero', '#hero .hero-eyebrow, #hero .hero-name, #hero .hero-he, #hero .hero-time, #hero .hero-countdown'],
     ['#list', '#list .row'],
+    ['#ann', '#ann > *, #ann-body > *'],
+    ['#shul', '#shul > *, .shul-head > *, .mi'],
   ];
   for (const [outerSel, innerSel] of containers) {
     const outer = document.querySelector(outerSel).getBoundingClientRect();
@@ -182,6 +196,27 @@ function auditLayout() {
     }
   }
 
+  // Left column: clock, UP NEXT, shul card stacked in order, nothing cut off in the shul card.
+  const stack = ['.now', '#hero', '#shul'].map((sel) => document.querySelector(sel).getBoundingClientRect());
+  for (let i = 1; i < stack.length; i++) if (stack[i].top < stack[i - 1].bottom - 0.75) problems.push('left column: cards overlap');
+  const shul = document.querySelector('#shul');
+  if (shul.scrollHeight > shul.clientHeight + 1 || shul.scrollWidth > shul.clientWidth + 1) problems.push('shul card content cut off');
+  for (const mi of document.querySelectorAll('.mi')) {
+    if (!visible(mi)) continue;
+    const mr = mi.getBoundingClientRect();
+    const parts = [...mi.children].filter(visible).map((el) => ({ el, r: el.getBoundingClientRect() }));
+    for (const { el, r } of parts) if (!within(r, mr)) problems.push(`shul row "${mi.textContent}": ${el.className} spills out`);
+    for (let i = 1; i < parts.length; i++) if (parts[i].r.left < parts[i - 1].r.right - 0.75) problems.push(`shul row "${mi.textContent}": text overlaps`);
+  }
+  // Announcements strip: directly under the header, above the board, and no height at all when hidden.
+  const ann = document.querySelector('#ann');
+  const mainTop = document.querySelector('.main').getBoundingClientRect().top;
+  const hdrBottom = document.querySelector('.hdr').getBoundingClientRect().bottom;
+  if (visible(ann)) {
+    const ar = ann.getBoundingClientRect();
+    if (Math.abs(ar.top - hdrBottom) > 1 || Math.abs(ar.bottom - mainTop) > 1) problems.push('strip not between header and board');
+  } else if (Math.abs(mainTop - hdrBottom) > 1) problems.push('hidden strip still takes height');
+
   // Corner arc must not cover the countdown.
   const arc = document.querySelector('#arc');
   if (document.documentElement.dataset.arc === 'corner' && visible(arc)) {
@@ -191,6 +226,9 @@ function auditLayout() {
   }
   return problems;
 }
+
+/** The shul card has left its "Loading…" state. */
+const shulSettled = () => !/Loading/.test(document.querySelector('#shul-msg-title').textContent) || document.querySelector('#shul').dataset.state === 'ok';
 
 /** Largest computed font size among visible text, and which element has it. */
 function fontRanking() {
@@ -294,6 +332,8 @@ async function verifyViewport(viewport) {
   if (!(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)))) {
     await page.reload({ waitUntil: 'load' });
   }
+  const first = await page.evaluate(() => ({ city: document.querySelector('#city').textContent, loc: document.querySelector('#loc-preset').value, title: document.title }));
+  check(`${tag} first run: French Hill is the default city`, first.city === 'French Hill' && first.loc === '0' && first.title.includes('French Hill'), JSON.stringify(first));
   check(`${tag} service worker controls the page`, await page.evaluate(() => Boolean(navigator.serviceWorker.controller)));
   await page.screenshot({ path: path.join(OUT, `${tag}-live.png`) });
 
@@ -303,6 +343,7 @@ async function verifyViewport(viewport) {
     for (const [name, at] of MOMENTS) {
       await page.goto(`${URL_BASE}?at=${encodeURIComponent(at)}`, { waitUntil: 'load' });
       await page.waitForFunction(() => document.querySelector('#hero-time .t-main').textContent.length > 0);
+      await page.waitForFunction(shulSettled);
       const placements = variant === 'auto-12h' ? ['corner', 'background', 'off'] : ['corner'];
       for (const placement of placements) {
         await page.evaluate((p) => (document.documentElement.dataset.arc = p), placement);
@@ -328,6 +369,7 @@ async function verifyViewport(viewport) {
   const goAt = async (at) => {
     await page.goto(`${URL_BASE}?at=${encodeURIComponent(at)}`, { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelector('#hero-time .t-main').textContent.length > 0);
+    await page.waitForFunction(shulSettled);
     return page.evaluate(readBoard);
   };
 
@@ -350,8 +392,8 @@ async function verifyViewport(viewport) {
   check(`${tag} after Chatzot HaLayla the board rolls to tomorrow's Alot`, b.hero === 'Alot HaShachar' && b.tomorrow, `${b.hero} ${b.heroTime} tomorrow=${b.tomorrow}`);
   b = await goAt('2027-06-22T00:20:00+03:00');
   check(`${tag} summer: still counting down to Chatzot HaLayla after civil midnight`, b.hero === 'Chatzot HaLayla' && /^12:4\d/.test(b.heroTime), `${b.hero} ${b.heroTime}`);
-  // Live, without a reload: Rabbeinu Tam passes (17:50) and the hero moves on by itself.
-  b = await goAt('2026-12-13T17:49:55+02:00');
+  // Live, without a reload: Rabbeinu Tam passes (17:49) and the hero moves on by itself.
+  b = await goAt('2026-12-13T17:48:55+02:00');
   const liveBefore = b.hero;
   await page.waitForFunction(() => document.querySelector('#hero-name').textContent === 'Chatzot HaLayla', null, { timeout: 9000 }).catch(() => {});
   b = await page.evaluate(readBoard);
@@ -411,13 +453,13 @@ async function verifyViewport(viewport) {
     const priv = document.querySelector('#loc-privacy');
     const pr = priv.getBoundingClientRect();
     return {
-      location: vis('#loc-preset') && vis('#loc-geo') && vis('#loc-q') && document.querySelector('#loc-name').textContent === 'Bet Shemesh',
+      location: vis('#loc-preset') && vis('#loc-geo') && vis('#loc-q') && document.querySelector('#loc-name').textContent === 'French Hill',
       privacy: priv.textContent === note && pr.top >= geo.bottom - 1 && pr.top - geo.bottom < 20,
       toggles: vis('[data-setting="rabbeinuTam"] [data-value="on"][aria-pressed="true"]') && vis('[data-setting="chatzotLayla"] [data-value="on"][aria-pressed="true"]'),
       presets: document.querySelectorAll('#loc-preset option[value]:not([value=""])').length,
     };
   }, PRIVACY_NOTE);
-  check(`${tag} settings: location chooser with ${sheetParts.presets} built-in cities`, sheetParts.location && sheetParts.presets === 26);
+  check(`${tag} settings: location chooser with ${sheetParts.presets} built-in cities`, sheetParts.location && sheetParts.presets === 27);
   check(`${tag} settings: privacy note right below "Use my current location"`, sheetParts.privacy);
   check(`${tag} settings: Rabbeinu Tam + Chatzot HaLayla toggles (ON by default)`, sheetParts.toggles);
   await page.screenshot({ path: path.join(OUT, `${tag}-settings.png`) });
@@ -451,7 +493,7 @@ async function verifyViewport(viewport) {
   const nyClock = await page.textContent('#clock .t-main');
   check(`${tag} New York: clock in America/New_York (06:0x AM for 13:0x Jerusalem)`, /^6:0\d$/.test(nyClock) && b.clock.endsWith('AM'), b.clock);
   check(`${tag} New York: diaspora candle offset (18 min) + saved location`, stored && stored.name === 'New York' && stored.tzid === 'America/New_York' && stored.il === false && stored.defaultCandleOffset === 18 && (await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).candleMins, SETTINGS_KEY)) === 18, JSON.stringify(stored));
-  check(`${tag} New York: weather fetched for New York, not Bet Shemesh`, netLog.some((u) => u.includes('latitude=40.7128')) && !netLog.some((u) => u.includes('latitude=31.7470')), netLog.join(' | '));
+  check(`${tag} New York: weather fetched for New York, not French Hill`, netLog.some((u) => u.includes('latitude=40.7128')) && !netLog.some((u) => u.includes('latitude=31.8050')), netLog.join(' | '));
   b = await goAt('2026-12-18T15:00:00-05:00');
   check(`${tag} New York Erev Shabbat: 16 rows, candles 18 min`, b.rows === 16 && b.candles === '18 min', `${b.rows} rows, candles "${b.candles}"`);
   problems = await page.evaluate(auditLayout);
@@ -563,7 +605,7 @@ async function verifyViewport(viewport) {
     await dp.click('#loc-geo');
     await dp.waitForFunction(() => document.querySelector('#loc-msg').textContent.length > 0, null, { timeout: 4000 }).catch(() => {});
     const denied = await dp.evaluate(() => ({ msg: document.querySelector('#loc-msg').textContent, city: document.querySelector('#loc-name').textContent, btn: document.querySelector('#loc-geo').disabled }));
-    check(`${tag} geolocation denied → calm one-line message, location unchanged`, denied.msg === 'Location permission was declined — pick a city instead.' && denied.city === 'Bet Shemesh' && !denied.btn, JSON.stringify(denied));
+    check(`${tag} geolocation denied → calm one-line message, location unchanged`, denied.msg === 'Location permission was declined — pick a city instead.' && denied.city === 'French Hill' && !denied.btn, JSON.stringify(denied));
     await denyCtx.br.close();
   }
 
@@ -625,6 +667,7 @@ async function verifyViewport(viewport) {
       hebEn: document.querySelector('#heb-en').textContent,
       greg: document.querySelector('#greg-date').textContent,
       parsha: document.querySelector('#parsha-en').textContent,
+      shul: document.querySelector('#shul').dataset.state === 'ok' && document.querySelectorAll('.mi:not([hidden])').length,
       hero: document.querySelector('#hero-time .t-main').textContent,
       arcOk: Boolean(m) && progress >= 0 && progress <= 1 && shown,
       arc: `${body} p=${progress} ${night ? 'moon' : 'sun'}`,
@@ -640,6 +683,7 @@ async function verifyViewport(viewport) {
   check(`${tag} offline restart: every app file served by the SW cache`, leaked.length === 0, leaked.join(', '));
   check(`${tag} offline restart: all zmanim render`, off.rows >= 13 && off.filled === off.rows, `${off.filled}/${off.rows}`);
   check(`${tag} offline restart: dates + parsha render`, off.heb && off.hebEn && off.greg && off.parsha && off.hero, `${off.heb} | ${off.hebEn} | ${off.greg} | ${off.parsha}`);
+  check(`${tag} offline restart: shul times come from the SW cache`, off.shul >= 3, `${off.shul} minyanim on the card`);
   check(`${tag} offline restart: sun/moon arc renders`, off.arcOk, off.arc);
   const offProblems = await page.evaluate(auditLayout);
   check(`${tag} offline restart: no overflow/clipping`, offProblems.length === 0, offProblems.join('; '));
@@ -657,7 +701,7 @@ async function verifyViewport(viewport) {
   const off2 = await readOffline();
   check(
     `${tag} offline in-place reload renders the full board`,
-    reloadOk && off2.filled === off2.rows && off2.rows >= 13 && off2.heb && off2.greg && off2.arcOk,
+    reloadOk && off2.filled === off2.rows && off2.rows >= 13 && off2.heb && off2.greg && off2.arcOk && off2.shul >= 3,
     `${off2.filled}/${off2.rows} | ${off2.heb} | ${off2.greg}`,
   );
   check(`${tag} offline reload: still zero console errors, nothing from the network`, offlineErrors.length === 0 && leaked.length === 0, [...offlineErrors, ...leaked].join(' | '));
@@ -665,17 +709,59 @@ async function verifyViewport(viewport) {
   fs.rmSync(userDataDir, { recursive: true, force: true });
 }
 
+async function runPart(part) {
+  if (part === 'update') return verifyUpdate({ ROOT, check, mockNetwork });
+  const [size, what] = part.split(':');
+  const viewport = VIEWPORTS.find((v) => `${v.width}x${v.height}` === size);
+  if (!viewport) throw new Error(`unknown part "${part}" (one of: ${PARTS.join(', ')})`);
+  if (what === 'shul') {
+    return verifyShul({ viewport, tag: size, URL_BASE, OUT, ROOT, check, mockNetwork, trackConsole, auditLayout, animatedElements });
+  }
+  return verifyViewport(viewport);
+}
+
+/** Runs one part in a child process; its output is printed in one piece when it is done. */
+function spawnPart(part) {
+  return new Promise((resolve) => {
+    let out = '';
+    const child = spawn(process.execPath, [__filename], { env: { ...process.env, VERIFY_ONLY: part } });
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    child.on('close', (code) => {
+      process.stdout.write(`\n=== ${part}\n${out}`);
+      const m = /(\d+)\/(\d+) checks passed/.exec(out);
+      resolve({ part, ok: code === 0, passed: m ? Number(m[1]) : 0, total: m ? Number(m[2]) : 0 });
+    });
+  });
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const server = await ensureServer();
+  let ok = true;
   try {
-    for (const vp of VIEWPORTS) await verifyViewport(vp);
+    if (process.env.VERIFY_ONLY) {
+      await runPart(process.env.VERIFY_ONLY);
+      const failed = results.filter((r) => !r.ok);
+      ok = failed.length === 0;
+      console.log(`${results.length - failed.length}/${results.length} checks passed.`);
+    } else {
+      // At most as many at once as there are processor cores: the timing checks need the room.
+      const queue = PARTS.slice();
+      const done = [];
+      const worker = async () => {
+        for (let part = queue.shift(); part; part = queue.shift()) done.push(await spawnPart(part));
+      };
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(os.cpus().length, PARTS.length)) }, worker));
+      const sum = (k) => done.reduce((n, d) => n + d[k], 0);
+      ok = done.every((d) => d.ok);
+      console.log(`\n${sum('passed')}/${sum('total')} checks passed. Screenshots: ${path.relative(ROOT, OUT)}/`);
+      for (const d of done.filter((x) => !x.ok)) console.log(`FAILED PART: ${d.part}`);
+    }
   } finally {
     if (server) server.kill();
   }
-  const failed = results.filter((r) => !r.ok);
-  console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: ${path.relative(ROOT, OUT)}/`);
-  process.exit(failed.length ? 1 : 0);
+  process.exit(ok ? 0 : 1);
 })().catch((err) => {
   console.error(err);
   process.exit(1);

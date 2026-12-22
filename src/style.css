@@ -1,4 +1,4 @@
-/* Zmanim Board — plain CSS, no animations or transitions (2 GB RAM, 24/7). */
+/* Zmanim Board, French Hill — plain CSS, no animations or transitions (2 GB RAM, 24/7). */
 
 :root {
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Hebrew', 'Helvetica Neue', Arial,
@@ -17,6 +17,14 @@
   --upnext-bg: #fce3bf;
   --upnext-line: #e9b878;
   --upnext-time: #9a4300;
+  /* Shul card: a cool teal accent, so minyanim never read as the warm UP NEXT zman */
+  --shul: #1d5f78;
+  --shul-next-bg: #1d5f78;
+  --shul-next-ink: #ffffff;
+  /* A canceled / moved minyan or an urgent notice */
+  --alert: #b3261e;
+  --alert-bg: #b3261e;
+  --alert-ink: #ffffff;
   --ink: #2a1f15;
   --muted: #7a6754;
   --line: #e4d6bf;
@@ -47,6 +55,12 @@
   --upnext-bg: #1c170f;
   --upnext-line: #4f3d21;
   --upnext-time: #ebbb68;
+  --shul: #7fc3dc;
+  --shul-next-bg: #173246;
+  --shul-next-ink: #d6eef8;
+  --alert: #ff9a86;
+  --alert-bg: #6a1f18;
+  --alert-ink: #ffe3dc;
   --ink: #c3ccd6;
   --muted: #808c99;
   --line: #1e2731;
@@ -168,7 +182,21 @@ body {
   height: 100vh;
   height: 100dvh;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  /* header / announcements strip (no height while hidden) / board */
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hdr {
+  grid-row: 1;
+}
+
+.ann {
+  grid-row: 2;
+}
+
+.main {
+  grid-row: 3;
 }
 
 /* ---------------------------------------------------------------- header */
@@ -281,6 +309,108 @@ body {
   margin-left: 0.4rem;
 }
 
+/* ---------------------------------------------------------------- announcements strip */
+.ann {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 45px; /* 44px touch target + border */
+  height: max(45px, 2.3rem);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.ann.is-alert {
+  background: var(--alert-bg);
+  border-color: var(--alert-bg);
+  color: var(--alert-ink);
+}
+
+.ann-btn {
+  flex: none;
+  width: 3.6rem;
+  min-width: 48px;
+  padding: 0 0 0.2rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ann-btn:active {
+  background: var(--bar-track);
+}
+
+.ann-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: row-reverse; /* Hebrew: the "!" comes first, on the right */
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  touch-action: pan-y; /* sideways drags are ours */
+  cursor: default;
+}
+
+.ann-text {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
+.ann.is-alert .ann-text {
+  font-weight: 750;
+}
+
+.ann-mark,
+.shul-alert {
+  flex: none;
+  width: 1.35em;
+  height: 1.35em;
+  border-radius: 50%;
+  background: var(--alert-bg);
+  color: var(--alert-ink);
+  font-weight: 900;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.ann-mark {
+  margin-left: 0.6rem;
+  background: var(--alert-ink);
+  color: var(--alert-bg);
+  font-size: 1.05rem;
+}
+
+.ann-pos {
+  flex: none;
+  align-self: center;
+  padding-left: 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.ann.is-single .ann-btn,
+.ann.is-single .ann-pos {
+  display: none;
+}
+
+.ann.is-single .ann-body {
+  padding: 0 1rem;
+}
+
 /* ---------------------------------------------------------------- main grid */
 .main {
   display: grid;
@@ -301,9 +431,9 @@ body {
 /* The live clock: the biggest, boldest thing on the board, in plain ink, no card. */
 .now {
   flex: none;
-  padding: 0 0 0.45rem 0.35rem;
-  font-size: 13.5vw;
-  font-size: min(7.8rem, 13.5vw);
+  padding: 0 0 0.3rem 0.3rem;
+  font-size: 11vw;
+  font-size: min(6.3rem, 11vw);
   font-weight: 800;
   line-height: 0.98;
   letter-spacing: -0.03em;
@@ -320,17 +450,15 @@ body {
   color: var(--muted);
 }
 
-/* ---------------------------------------------------------------- UP NEXT card */
+/* ---------------------------------------------------------------- UP NEXT card (compact) */
 .hero {
   position: relative;
   isolation: isolate;
-  flex: 1 1 auto;
+  flex: none;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   min-width: 0;
-  min-height: 0;
-  padding: 0.6rem 0.9rem 0.6rem 1.1rem;
+  padding: 0.42rem 0.8rem 0.45rem 1rem;
   background: var(--upnext-bg);
   border: 1px solid var(--upnext-line);
   border-radius: 0.9rem;
@@ -343,56 +471,58 @@ body {
 .hero-eyebrow {
   display: flex;
   align-items: center;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .badge {
-  padding: 0.14rem 0.6rem;
+  padding: 0.12rem 0.55rem;
   border-radius: 0.35rem;
   background: var(--accent);
   color: var(--accent-ink);
 }
 
 .pill {
-  padding: 0.14rem 0.6rem;
+  padding: 0.12rem 0.55rem;
   border: 1px solid var(--accent);
   border-radius: 99px;
   color: var(--accent);
   letter-spacing: 0.08em;
 }
 
-.hero-title {
-  margin-top: 0.3rem;
-}
-
-.hero-name {
-  font-size: 1.6rem;
-  font-weight: 700;
-  line-height: 1.1;
-}
-
-.hero-name .q {
-  font-size: 0.62em;
+/* Hebrew name on the eyebrow line, right-aligned. */
+.hero-eyebrow .hero-he {
+  margin-left: auto;
+  padding-left: 0.6rem;
+  font-size: 1.2em;
   font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--muted);
-  white-space: nowrap;
-}
-
-.hero-he {
-  margin-top: 0.1rem;
-  font-size: 1.1rem;
-  color: var(--muted);
-  text-align: left;
   unicode-bidi: isolate;
 }
 
+.hero-name {
+  margin-top: 0.22rem;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.12;
+  white-space: nowrap;
+}
+
+.hero-name .q {
+  font-size: 0.66em;
+  font-weight: 650;
+  color: var(--muted);
+}
+
 .hero-time {
-  font-size: 8vw;
-  font-size: min(4.5rem, 8vw);
+  font-size: 5.8vw;
+  font-size: min(3.3rem, 5.8vw);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -402,7 +532,7 @@ body {
 }
 
 .hero-time .t-suf {
-  font-size: 0.34em;
+  font-size: 0.36em;
   margin-left: 0.15em;
   letter-spacing: 0;
   font-weight: 700;
@@ -410,8 +540,8 @@ body {
 
 /* Secondary opinion under the big time (MGA 72 min). */
 .hero-alt {
-  margin-top: 0.15rem;
-  font-size: 1.05rem;
+  margin-top: 0.1rem;
+  font-size: 0.92rem;
   font-weight: 650;
   line-height: 1.15;
   color: var(--muted);
@@ -425,11 +555,12 @@ body {
   font-size: 0.75em;
 }
 
+/* Time / bar / countdown on the left, the arc in the corner. */
 .hero-foot {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  min-height: 2.3rem;
+  margin-top: 0.2rem;
 }
 
 .hero-cdwrap {
@@ -439,8 +570,8 @@ body {
 
 /* Previous zman → next zman. Scaled by transform once a second; no transition. */
 .hero-bar {
-  height: 0.42rem;
-  margin: 0 0 0.45rem;
+  height: 0.38rem;
+  margin: 0.32rem 0 0.28rem;
   border-radius: 99px;
   background: var(--bar-track);
   overflow: hidden;
@@ -456,7 +587,7 @@ body {
 }
 
 .hero-countdown {
-  font-size: 1.85rem;
+  font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -479,8 +610,8 @@ body {
 }
 
 :root[data-arc='corner'] .arc {
-  width: 10rem;
-  height: 6.1rem; /* 10rem × 122/200 */
+  width: 8.2rem;
+  height: 5rem; /* 8.2rem × 122/200 */
 }
 
 :root[data-arc='background'] .arc {
@@ -563,7 +694,7 @@ body {
 
 .arc-label {
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 17px; /* SVG units: the corner arc is drawn at ~0.6× */
   font-weight: 600;
   fill: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -572,6 +703,229 @@ body {
 .hero-eyebrow > * + *,
 .hero-foot > * + * {
   margin-left: 0.6rem;
+}
+
+/* ---------------------------------------------------------------- shul card */
+.shul {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin-top: 0.42rem;
+  padding: 0.35rem 0.5rem 0.35rem 0.85rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  box-shadow: inset 5px 0 0 var(--shul);
+  overflow: hidden;
+  cursor: pointer;
+  outline: none;
+}
+
+.shul:focus-visible {
+  box-shadow: inset 5px 0 0 var(--shul), inset 0 0 0 2px var(--shul);
+}
+
+.shul-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.shul-name {
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--shul);
+}
+
+.shul-he {
+  margin-left: 0.4rem;
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--muted);
+  unicode-bidi: isolate;
+}
+
+.shul-alert {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.shul-ctx {
+  margin-left: auto;
+  padding-left: 0.4rem;
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.shul-next {
+  margin-left: 0.5rem;
+  padding-right: 0.3rem;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--shul);
+  font-variant-numeric: tabular-nums;
+}
+
+.shul-stale {
+  font-size: 0.7rem;
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--muted);
+}
+
+.shul-items {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mi {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  max-height: 2.4rem;
+  padding: 0 0.45rem;
+  border-radius: 0.45rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.mi-label {
+  flex: none;
+  font-size: 1.02rem;
+  font-weight: 650;
+}
+
+.mi-room {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
+.mi-tag,
+.mi-flag {
+  flex: none;
+  margin-left: 0.45rem;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.mi-tag {
+  color: var(--muted);
+}
+
+.mi-flag {
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.3rem;
+  background: var(--alert-bg);
+  color: var(--alert-ink);
+  letter-spacing: 0.02em;
+}
+
+.mi-room:empty,
+.mi-tag:empty,
+.mi-flag:empty,
+.t-old:empty {
+  display: none;
+}
+
+.mi-time {
+  flex: none;
+  margin-left: auto;
+  padding-left: 0.5rem;
+  font-size: 1.2rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.t-old {
+  margin-right: 0.35rem;
+  font-size: 0.8em;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.mi-time .t-suf {
+  margin-left: 0.15em;
+  font-size: 0.6em;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.mi.is-next {
+  background: var(--shul-next-bg);
+  color: var(--shul-next-ink);
+}
+
+.mi.is-next .mi-room,
+.mi.is-next .mi-tag,
+.mi.is-next .t-suf {
+  color: inherit;
+  opacity: 0.85;
+}
+
+/* Canceled: struck through and dimmed; the tag itself stays bright. */
+.mi.is-canceled .mi-label,
+.mi.is-canceled .mi-room,
+.mi.is-canceled .mi-time {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+/* Loading / unavailable: one calm centred message. */
+.shul-msg {
+  display: none;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  text-align: center;
+}
+
+.shul[data-state='msg'] {
+  cursor: default;
+}
+
+.shul[data-state='msg'] .shul-items {
+  display: none;
+}
+
+.shul[data-state='msg'] .shul-msg {
+  display: flex;
+}
+
+.shul-msg-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.shul-msg-sub {
+  margin-top: 0.2rem;
+  font-size: 0.76rem;
+  line-height: 1.25;
+  color: var(--muted);
 }
 
 /* ---------------------------------------------------------------- zmanim list */
@@ -820,6 +1174,363 @@ body {
   margin-top: 0.4rem;
   font-size: 0.8rem;
   opacity: 0.6;
+}
+
+/* ---------------------------------------------------------------- expanded shul card */
+.shul-ov {
+  cursor: default;
+}
+
+.sov-card {
+  display: flex;
+  flex-direction: column;
+  width: 97vw;
+  max-width: 68rem;
+  height: 96vh;
+  max-height: 96vh;
+  padding: 0.45rem 0.9rem 0.4rem;
+  border-color: var(--shul);
+  overflow: hidden;
+  text-align: left;
+}
+
+.sov-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.sov-name {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.sov-he {
+  margin-left: 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 650;
+  opacity: 0.8;
+  unicode-bidi: isolate;
+}
+
+.sov-day {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0.9rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--shul);
+}
+
+.sov-head .sov-photo {
+  flex: none;
+  min-height: 44px;
+  margin-left: 0.6rem;
+  border-color: var(--shul);
+  background: transparent;
+  color: var(--shul);
+}
+
+.x-btn {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: 0.4rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+
+.sov-cols {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.8fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-column-gap: 0.9rem;
+  column-gap: 0.9rem;
+  min-height: 0;
+  margin-top: 0.15rem;
+}
+
+.sov-cols[data-ann='false'] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.sov-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sov-list > li {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  max-height: 2.3rem;
+  padding: 0 0.35rem;
+  border-radius: 0.4rem;
+  font-size: 0.96rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.sov-list[data-dense='true'] > li {
+  font-size: 0.88rem;
+}
+
+.ov-he {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.98em;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
+.ov-room {
+  flex: none;
+  margin-left: 0.45rem;
+  font-size: 0.8em;
+  font-weight: 600;
+  opacity: 0.75;
+  unicode-bidi: isolate;
+}
+
+.ov-days {
+  flex: none;
+  margin-left: 0.45rem;
+  font-size: 0.7em;
+  font-weight: 700;
+  opacity: 0.7;
+}
+
+.ov-room:empty,
+.ov-days:empty,
+.ov-cd:empty,
+.ov-t:empty {
+  display: none;
+}
+
+.ov-cd {
+  flex: none;
+  margin-left: 0.45rem;
+  font-size: 0.8em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-t {
+  flex: none;
+  margin-left: auto;
+  padding-left: 0.5rem;
+  font-size: 1.16em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-t .t-suf {
+  margin-left: 0.12em;
+  font-size: 0.6em;
+}
+
+/* Section heading line: "Shacharit … שחרית" */
+.sov-list > .ov-head,
+.sov-h {
+  display: flex;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  color: var(--shul);
+}
+
+.ov-head .ov-t {
+  display: none;
+}
+
+.ov-head .ov-he,
+.sov-h {
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.ov-head .ov-days {
+  margin-left: 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 1;
+}
+
+.sov-list > .ov-note {
+  justify-content: flex-end;
+  font-size: 0.86rem;
+  opacity: 0.8;
+}
+
+.ov-note .ov-t {
+  display: none;
+}
+
+.sov-list > .is-next {
+  background: var(--shul-next-bg);
+  color: var(--shul-next-ink);
+}
+
+.sov-list > .is-past {
+  opacity: 0.42;
+}
+
+.is-canceled .ov-he,
+.is-canceled .ov-room,
+.is-canceled .ov-days,
+.is-canceled .ov-t {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+.sov-ann {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-left: 0.8rem;
+  border-left: 1px solid var(--line);
+}
+
+.sov-h {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  margin: 0.35rem 0 0.3rem;
+}
+
+.sov-h > span:first-child {
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sov-ann-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.28;
+}
+
+.sov-ann-list > li {
+  margin-bottom: 0.45em;
+  padding-right: 0.55em;
+  border-right: 3px solid var(--shul);
+}
+
+.sov-ann-list > li[data-kind='alert'] {
+  padding: 0.2em 0.55em;
+  border-color: var(--alert);
+  border-radius: 0.3em;
+  background: var(--alert-bg);
+  color: var(--alert-ink);
+  font-weight: 750;
+}
+
+.sov-ann-list > li[data-kind='mazalTov'] {
+  border-color: var(--sun);
+}
+
+.sov-ann-list > li[data-kind='notice'] {
+  border-color: var(--muted);
+}
+
+/* Stepped down by shul-ui.ts until the list fits; only an extreme list ever scrolls. */
+.sov-ann-list[data-size='1'] {
+  font-size: 0.88rem;
+}
+
+.sov-ann-list[data-size='2'] {
+  font-size: 0.78rem;
+}
+
+.sov-ann-list[data-size='3'] {
+  overflow-y: auto;
+  font-size: 0.72rem;
+}
+
+.sov-foot {
+  flex: none;
+  margin-top: 0.15rem;
+  font-size: 0.7rem;
+  opacity: 0.65;
+}
+
+/* ---------------------------------------------------------------- shul photo */
+.photo {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+  color: #ffffff;
+}
+
+.photo-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.photo-msg {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.photo-msg:empty,
+.photo-note:empty {
+  display: none;
+}
+
+.photo-note {
+  position: absolute;
+  bottom: 0.6rem;
+  left: 0.8rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 0.4rem;
+  background: rgba(0, 0, 0, 0.75);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.photo-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.6rem;
+  background: rgba(0, 0, 0, 0.75);
+  color: #ffffff;
 }
 
 /* ---------------------------------------------------------------- settings */

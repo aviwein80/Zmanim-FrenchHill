@@ -1,11 +1,13 @@
 import { STRIP_ALERT_RETURN_MS } from './config';
 import { byId, setAttr, setHidden, setText } from './dom';
-import { announcementText, stepIndex, swipeStep, type VisibleAnnouncement } from './shul';
+import { announcementLine, stepIndex, swipeStep, type VisibleAnnouncement } from './shul';
+import type { TimeFormat } from './time';
 
 /**
  * The one-line announcements strip under the header. One announcement at a time; ‹ › or a swipe
  * moves one step (content changes instantly, no animation, no auto-rotation). Hidden when there
  * is nothing to show, which gives its height back to the board. Listeners are attached once.
+ * English, left to right; the shul's Hebrew (right to left) only for one without a translation.
  */
 export class AnnouncementStrip {
   readonly el = byId('ann');
@@ -19,6 +21,7 @@ export class AnnouncementStrip {
 
   private items: readonly VisibleAnnouncement[] = [];
   private index = 0;
+  private fmt: TimeFormat = '12h';
   private touchedAt = 0;
   private startX = 0;
   private startY = 0;
@@ -56,7 +59,8 @@ export class AnnouncementStrip {
   }
 
   /** Show `items` (already in display order). Keeps the current one while it is still there. */
-  render(items: readonly VisibleAnnouncement[]): void {
+  render(items: readonly VisibleAnnouncement[], fmt: TimeFormat): void {
+    this.fmt = fmt;
     const current = this.items[this.index]?.id;
     this.items = items;
     const kept = items.findIndex((a) => a.id === current);
@@ -94,7 +98,11 @@ export class AnnouncementStrip {
     this.el.classList.toggle('is-single', n === 1);
     setAttr(this.el, 'data-kind', a.kind);
     setHidden(this.mark, !alert);
-    setText(this.text, announcementText(a));
+    const line = announcementLine(a, 'en', this.fmt);
+    setText(this.text, line.text);
+    setAttr(this.text, 'lang', line.lang);
+    setAttr(this.text, 'dir', line.lang === 'en' ? 'ltr' : 'rtl');
+    setAttr(this.el, 'data-lang', line.lang);
     setText(this.when, a.when);
     setText(this.pos, `${this.index + 1}/${n}`);
   }

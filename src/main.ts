@@ -13,11 +13,11 @@ import { ShulService } from './shul-service';
 import { CARD_ROWS, ShulUI } from './shul-ui';
 import { phaseTheme, skyPhase } from './sky';
 import { registerServiceWorker } from './sw-register';
-import { nextTickDelay, setBoardTimeZone, zonedParts } from './time';
+import { nextTickDelay, setBoardTimeZone, zonedParts, type YMD } from './time';
 import { BAR_STEPS, BoardUI } from './ui';
 import { WakeLockKeeper } from './wakelock';
 import { WeatherService } from './weather';
-import { DayCache, getBoardState, getSolarWindow, makePlace, zmanProgress, type BoardState } from './zmanim';
+import { DayCache, getBoardState, getRollingList, getSolarWindow, makePlace, zmanProgress, type BoardState, type Zman } from './zmanim';
 
 // Tells the inline "browser too old" watchdog in index.html that the module ran.
 (window as { __zbBoot?: boolean }).__zbBoot = true;
@@ -93,7 +93,7 @@ function refresh(now: number): void {
     ui.renderHeader(info, now);
   }
   ui.renderClock(now, fmt);
-  ui.renderList(s, now, fmt);
+  ui.renderList(getRollingList(now, cache), fmt);
   ui.renderHero(s, fmt);
   if (win) ui.renderArc(win, arcProgress(now, win.start, win.mid, win.end), fmt);
   if (settings.theme === 'auto') {
@@ -124,7 +124,7 @@ function renderShul(now: number): void {
   const fmt = settings.timeFormat;
   const st = shul.state;
   if (st.status !== 'ready') {
-    strip.render([]);
+    strip.render([], fmt);
     const loading = st.status === 'loading';
     const sub = navigator.onLine ? 'Trying again shortly.' : 'Offline. They load when the connection is back.';
     shulUi.renderCard({ kind: 'msg', title: loading ? 'Loading shul times…' : 'Shul times unavailable', sub: loading ? '' : sub }, now, fmt);
@@ -132,7 +132,7 @@ function renderShul(now: number): void {
   }
   const { cache: days } = st;
   const announcements = visibleAnnouncements(days, now);
-  strip.render(announcements);
+  strip.render(announcements, fmt);
   // The strip takes one row's height from the card.
   const view = getShulCard(days, now, strip.visible ? CARD_ROWS - 1 : CARD_ROWS);
   shulUi.renderCard({ kind: 'view', file: days.file, view }, now, fmt);
@@ -210,15 +210,18 @@ function forceRefresh(): void {
 // ---------------------------------------------------------------------------
 // Overlay (tap-to-enlarge)
 // ---------------------------------------------------------------------------
-function openOverlayFor(id: string | null): void {
-  if (!state || !id) return;
-  const z = state.shown.zmanim.find((zm) => zm.id === id);
-  if (!z) return;
+function openOverlayFor(row: { zman: Zman; tomorrow: YMD | null } | null): void {
+  if (!row) return;
   closeShulOverlay();
-  ui.openOverlay(z, state.isTomorrow, clock(), settings.timeFormat);
+  ui.openOverlay(row.zman, row.tomorrow, clock(), settings.timeFormat);
   scheduleTick(); // switch to 1 s ticks immediately if the tapped zman is < 1 h away
   clearTimeout(overlayTimer);
   overlayTimer = setTimeout(closeOverlay, OVERLAY_MS);
+}
+
+/** The UP NEXT card enlarges the zman it shows. */
+function openNextZman(): void {
+  if (state) openOverlayFor({ zman: state.next, tomorrow: state.isTomorrow ? state.shown.ymd : null });
 }
 
 function closeOverlay(): void {
@@ -227,15 +230,26 @@ function closeOverlay(): void {
   ui.closeOverlay();
 }
 
-/** Tap the shul card: today's full schedule and every announcement; closes itself after ~18 s. */
+/** Tap the shul card: today's and tomorrow's full schedule and every announcement; closes itself after ~18 s. */
 function openShulOverlay(): void {
   const st = shul.state;
   if (st.status !== 'ready') return;
   closeOverlay();
   const now = clock();
   shulUi.openOverlay(st.cache.file, getShulOverlay(st.cache, now), visibleAnnouncements(st.cache, now), now, settings.timeFormat);
+  armShulOverlayTimer();
+}
+
+function armShulOverlayTimer(): void {
   clearTimeout(shulOverlayTimer);
   shulOverlayTimer = setTimeout(closeShulOverlay, SHUL_OVERLAY_MS);
+}
+
+/** EN / עב in the expanded card: the announcements in the other language, with the full time to read them. */
+function switchAnnouncementLanguage(): void {
+  shulUi.toggleLanguage();
+  renderShul(clock());
+  armShulOverlayTimer();
 }
 
 function closeShulOverlay(): void {
@@ -361,14 +375,15 @@ function closeSettings(): void {
 // ---------------------------------------------------------------------------
 // Wiring — every listener is attached exactly once, here.
 // ---------------------------------------------------------------------------
-ui.list.addEventListener('click', (e) => openOverlayFor(ui.rowIdFromEvent(e.target)));
-ui.hero.addEventListener('click', () => openOverlayFor(state?.next.id ?? null));
+ui.list.addEventListener('click', (e) => openOverlayFor(ui.rowFromEvent(e.target)));
+ui.hero.addEventListener('click', openNextZman);
 ui.overlay.addEventListener('click', closeOverlay);
 shulUi.card.addEventListener('click', openShulOverlay);
 // The expanded shul card stays open while it is read: only ✕ or a tap outside it closes it.
 shulUi.overlay.addEventListener('click', (e) => {
   if (!(e.target instanceof Element)) return;
   if (e.target.closest('#sov-photo')) openPhoto();
+  else if (e.target.closest('#sov-lang')) switchAnnouncementLanguage();
   else if (e.target === shulUi.overlay || e.target.closest('#sov-close')) closeShulOverlay();
 });
 ui.settingsBtn.addEventListener('click', (e) => {
@@ -424,9 +439,9 @@ document.addEventListener('keydown', (e) => {
     closeSettings();
   } else if (e.key === 'Enter' || e.key === ' ') {
     const el = document.activeElement;
-    if (el === ui.hero) openOverlayFor(state?.next.id ?? null);
+    if (el === ui.hero) openNextZman();
     else if (el === shulUi.card) openShulOverlay();
-    else if (el instanceof HTMLElement && el.classList.contains('row')) openOverlayFor(el.dataset.id ?? null);
+    else openOverlayFor(ui.rowFromEvent(el));
   }
 });
 document.addEventListener('visibilitychange', () => {

@@ -348,16 +348,20 @@ body {
 
 .ann-body {
   flex: 1 1 auto;
-  display: flex;
-  flex-direction: row-reverse; /* Hebrew: the "!" comes first, on the right */
+  display: flex; /* English: "!", the day, the text, from the left */
   align-items: center;
-  justify-content: center;
   min-width: 0;
   touch-action: pan-y; /* sideways drags are ours */
   cursor: default;
 }
 
+/* Not translated: the shul's Hebrew, from the right. */
+.ann[data-lang='he'] .ann-body {
+  flex-direction: row-reverse;
+}
+
 .ann-text {
+  order: 2;
   min-width: 0;
   overflow: hidden;
   font-size: 1.12rem;
@@ -386,7 +390,7 @@ body {
 }
 
 .ann-mark {
-  margin-left: 0.6rem;
+  margin-right: 0.6rem;
   background: var(--alert-ink);
   color: var(--alert-bg);
   font-size: 1.05rem;
@@ -405,7 +409,14 @@ body {
 }
 
 .ann-body .ann-when {
+  order: 1;
   margin-right: 0.7rem;
+}
+
+.ann[data-lang='he'] .ann-mark,
+.ann[data-lang='he'] .ann-when {
+  margin-right: 0;
+  margin-left: 0.6rem;
 }
 
 .ann-when:empty {
@@ -725,6 +736,43 @@ body {
   margin-left: 0.6rem;
 }
 
+/* ---------------------------------------------------------------- "TOMORROW · Thu, 24 Dec" */
+/* One look for the divider in the zmanim list and the shul card, and the day titles of the expanded card. */
+.day-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--day);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.day-name {
+  padding: 0.08rem 0.5rem;
+  border-radius: 0.3rem;
+  background: var(--day);
+  color: var(--day-ink);
+  font-size: 0.92em;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.day-date {
+  margin-left: 0.5rem;
+}
+
+.day-heb,
+.day-extra {
+  margin-left: auto;
+  padding-left: 0.5rem;
+  unicode-bidi: isolate;
+}
+
 /* ---------------------------------------------------------------- shul card */
 .shul {
   flex: 1 1 auto;
@@ -808,6 +856,13 @@ body {
   margin: 0.15rem 0 0;
   padding: 0;
   list-style: none;
+}
+
+.shul-items .day-line {
+  --day: var(--shul);
+  --day-ink: var(--panel);
+  margin: 0.12rem 0.3rem 0.08rem 0;
+  font-size: 0.72rem;
 }
 
 .mi {
@@ -950,9 +1005,8 @@ body {
 
 /* ---------------------------------------------------------------- zmanim list */
 .list {
-  position: relative;
-  display: grid;
-  grid-auto-rows: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   min-width: 0;
   margin: 0;
@@ -963,26 +1017,14 @@ body {
   border-radius: 0.9rem;
 }
 
-.list.is-tomorrow {
-  border-color: var(--accent);
-}
-
-.list.is-tomorrow::before {
-  content: 'Tomorrow';
-  position: absolute;
-  top: -0.55em;
-  right: 1rem;
-  padding: 0 0.4rem;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  line-height: 1.1;
-  background: var(--bg);
-  color: var(--accent);
+.list .day-line {
+  --day: var(--accent);
+  --day-ink: var(--accent-ink);
+  margin: 0.14rem 0.65rem 0.14rem 0.35rem;
 }
 
 .row {
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1056,11 +1098,7 @@ body {
   color: var(--muted);
 }
 
-.row.is-past {
-  opacity: 0.55;
-}
-
-/* 15–16 rows (night zmanim on Erev Shabbat): slightly tighter type, still no scrolling. */
+/* 15–16 lines (the usual case): slightly tighter type, still no scrolling. */
 .list[data-count='15'] .row-en,
 .list[data-count='16'] .row-en {
   font-size: 0.96rem;
@@ -1120,12 +1158,33 @@ body {
   text-align: center;
 }
 
-.ov-day {
+.ov-when {
   font-size: 0.9rem;
+  color: var(--card-accent);
+}
+
+.ov-day {
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--card-accent);
+}
+
+/* Tomorrow's zman: a filled badge and the date, never to be taken for today's. */
+.ov-day.is-tomorrow {
+  padding: 0.12rem 0.7rem;
+  border-radius: 0.35rem;
+  background: var(--card-accent);
+  color: var(--card-bg);
+}
+
+.ov-date {
+  margin-left: 0.6rem;
+  font-size: 1.15em;
+  font-weight: 700;
+}
+
+.ov-date:empty {
+  display: none;
 }
 
 .ov-name {
@@ -1234,7 +1293,7 @@ body {
   unicode-bidi: isolate;
 }
 
-.sov-day {
+.sov-next {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: 0.9rem;
@@ -1271,16 +1330,56 @@ body {
 .sov-cols {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.8fr);
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 2fr) minmax(0, 1.22fr);
   grid-template-rows: minmax(0, 1fr);
-  grid-column-gap: 0.9rem;
-  column-gap: 0.9rem;
+  grid-column-gap: 0.6rem;
+  column-gap: 0.6rem;
   min-height: 0;
   margin-top: 0.15rem;
 }
 
 .sov-cols[data-ann='false'] {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+/* One day: its title, Shacharit | Mincha + Maariv, and on Shabbat the shul's own notes. */
+.sov-dayview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sov-dayview + * {
+  padding-left: 0.6rem;
+  border-left: 1px solid var(--line);
+}
+
+.sov-dayview .day-line {
+  --day: var(--shul);
+  --day-ink: var(--card-bg);
+  margin-bottom: 0.15rem;
+  font-size: 0.8rem;
+}
+
+.sov-dayview:not([data-day]) .day-name {
+  padding-left: 0.35rem;
+  background: transparent;
+  color: var(--shul);
+}
+
+.day-extra {
+  font-variant-numeric: tabular-nums;
+}
+
+.sov-lists {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); /* Shacharit has the longest names */
+  grid-template-rows: minmax(0, 1fr);
+  grid-column-gap: 0.5rem;
+  column-gap: 0.5rem;
+  min-height: 0;
 }
 
 .sov-list {
@@ -1299,23 +1398,33 @@ body {
   align-items: center;
   min-width: 0;
   min-height: 0;
-  max-height: 2.3rem;
-  padding: 0 0.35rem;
+  max-height: 2rem;
+  padding: 0 0.28rem;
   border-radius: 0.4rem;
-  font-size: 0.96rem;
+  font-size: 0.92rem;
   line-height: 1.2;
   white-space: nowrap;
 }
 
-.sov-list[data-dense='true'] > li {
-  font-size: 0.88rem;
+.sov-notes {
+  flex: none;
+  margin: 0;
+  padding: 0.15rem 0.35rem 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.25;
+  opacity: 0.8;
 }
 
-.ov-he {
+.sov-notes:empty {
+  display: none;
+}
+
+.sov-list .ov-he {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 0.98em;
+  font-size: 0.87em;
   font-weight: 650;
   text-overflow: ellipsis;
   unicode-bidi: isolate;
@@ -1323,34 +1432,25 @@ body {
 
 .ov-room {
   flex: none;
-  margin-left: 0.45rem;
-  font-size: 0.8em;
+  font-size: 0.86em;
   font-weight: 600;
-  opacity: 0.75;
+  opacity: 0.8;
   unicode-bidi: isolate;
 }
 
-.ov-days {
-  flex: none;
-  margin-left: 0.45rem;
-  font-size: 0.7em;
-  font-weight: 700;
-  opacity: 0.7;
+.sov-list > li > * + .ov-room,
+.sov-list > li > .mi-flag {
+  margin-left: 0.4rem;
 }
 
-.ov-room:empty,
-.ov-days:empty,
-.ov-cd:empty,
-.ov-t:empty {
+.sov-list .ov-he:empty,
+.sov-list .ov-en:empty,
+.ov-room:empty {
   display: none;
 }
 
-.ov-cd {
-  flex: none;
-  margin-left: 0.45rem;
-  font-size: 0.8em;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
+.sov-list .ov-he:empty + .ov-room {
+  margin-left: 0;
 }
 
 .ov-t {
@@ -1368,41 +1468,25 @@ body {
 }
 
 /* Section heading line: "Shacharit … שחרית" */
-.sov-list > .ov-head,
-.sov-h {
-  display: flex;
+.sov-list > .ov-head {
   justify-content: space-between;
-  flex-direction: row-reverse;
   color: var(--shul);
+  font-weight: 800;
 }
 
 .ov-head .ov-t {
   display: none;
 }
 
-.ov-head .ov-he,
-.sov-h {
-  font-size: 0.92rem;
+.ov-head .ov-he {
   font-weight: 800;
 }
 
-.ov-head .ov-days {
-  margin-left: 0;
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+.ov-en {
+  flex: none;
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 1;
-}
-
-.sov-list > .ov-note {
-  justify-content: flex-end;
-  font-size: 0.86rem;
-  opacity: 0.8;
-}
-
-.ov-note .ov-t {
-  display: none;
 }
 
 .sov-list > .is-next {
@@ -1416,10 +1500,17 @@ body {
 
 .is-canceled .ov-he,
 .is-canceled .ov-room,
-.is-canceled .ov-days,
 .is-canceled .ov-t {
   text-decoration: line-through;
   opacity: 0.5;
+}
+
+/* Moved: the printed time struck through, the new one on red. */
+.is-changed .ov-t .t-main {
+  padding: 0 0.3em;
+  border-radius: 0.25em;
+  background: var(--alert-bg);
+  color: var(--alert-ink);
 }
 
 .sov-ann {
@@ -1427,21 +1518,61 @@ body {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding-left: 0.8rem;
-  border-left: 1px solid var(--line);
 }
 
 .sov-h {
   flex: none;
-  flex-direction: row;
+  display: flex;
   align-items: center;
-  margin: 0.35rem 0 0.3rem;
+  justify-content: space-between;
+  margin-bottom: 0.3rem;
+  color: var(--shul);
 }
 
-.sov-h > span:first-child {
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
+.sov-h h3 {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* EN / עב: small to look at, 44 px to touch (the ::after reaches past its edges). */
+.lang {
+  position: relative;
+  flex: none;
+  display: flex;
+  margin-left: 0.3rem;
+  padding: 0;
+  border: 1px solid var(--shul);
+  border-radius: 0.35rem;
+  background: transparent;
+  color: var(--shul);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.lang::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 60px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.lang > span {
+  padding: 0 0.4rem;
+}
+
+.lang[data-lang='en'] > span:first-child,
+.lang[data-lang='he'] > span:last-child {
+  background: var(--shul);
+  color: var(--card-bg);
 }
 
 .sov-ann-list {
@@ -1456,14 +1587,23 @@ body {
   line-height: 1.28;
 }
 
+/* The coloured edge is on the side the text starts. */
 .sov-ann-list > li {
   margin-bottom: 0.45em;
-  padding-right: 0.55em;
-  border-right: 3px solid var(--shul);
+  padding-left: 0.5em;
+  border: 0 solid var(--shul);
+  border-left-width: 3px;
+}
+
+.sov-ann-list > li[dir='rtl'] {
+  padding-right: 0.5em;
+  padding-left: 0;
+  border-right-width: 3px;
+  border-left-width: 0;
 }
 
 .sov-ann-list > li[data-kind='alert'] {
-  padding: 0.2em 0.55em;
+  padding: 0.2em 0.5em;
   border-color: var(--alert);
   border-radius: 0.3em;
   background: var(--alert-bg);
@@ -1481,9 +1621,13 @@ body {
 
 .sov-ann-list .ann-when {
   display: inline-block;
-  margin: 0 0 0.15em 0.4em;
+  margin: 0 0.4em 0.15em 0;
   padding: 0 0.4em;
   font-size: 0.78em;
+}
+
+.sov-ann-list > li[dir='rtl'] .ann-when {
+  margin: 0 0 0.15em 0.4em;
 }
 
 .sov-ann-list .ann-when:empty {

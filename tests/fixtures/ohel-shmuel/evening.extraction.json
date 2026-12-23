@@ -50,15 +50,15 @@
     "notes": ["נא שימו לב סוף זמן ק״ש גר״א: 09:08", "שעה לאחר צאת השבת"]
   },
   "announcements": [
-    { "kind": "alert", "he": "שימו לב! מחר, יום רביעי, אין מניין שחרית בשעה 06:45", "effectiveDate": "2026-12-23" },
-    { "kind": "shiur", "he": "המרא דאתרא הרב, הדף היומי", "time": "09:30", "room": "במקלט" },
-    { "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "time": "09:30", "room": "בסוכה" },
-    { "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "time": "21:00", "room": "בהיכל" },
-    { "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים, בימי ראשון", "time": "21:30", "room": "בהיכל" },
-    { "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו" },
-    { "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו" }
+    { "kind": "alert", "he": "שימו לב! מחר, יום רביעי, אין מניין שחרית בשעה 06:45", "en": "Please note: no 6:45 AM Shacharit", "effectiveDate": "2026-12-23" },
+    { "kind": "shiur", "he": "המרא דאתרא הרב, הדף היומי", "en": "Daf Yomi with the Rav", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
+    { "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Rav Uriel Schlanger, Masechet Bava Batra", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
+    { "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Rav Uriel Schlanger, Masechet Pesachim", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
+    { "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים, בימי ראשון", "en": "Rav Uriel Schlanger, Masechet Pesachim (Sundays)", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
+    { "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on their daughter's engagement" },
+    { "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
   ],
   "overrides": [
-    { "list": "weekday", "role": "shacharit", "time": "06:45", "status": "canceled", "newTime": "", "effectiveDate": "2026-12-23", "note": "מחר אין מניין שחרית בשעה 06:45" }
+    { "list": "weekday", "role": "shacharit", "time": "06:45", "status": "canceled", "newTime": "", "effectiveDate": "2026-12-23", "note": "מחר אין מניין שחרית בשעה 06:45", "en": "No 6:45 AM Shacharit" }
   ]
 }

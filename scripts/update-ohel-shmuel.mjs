@@ -5,7 +5,9 @@
  *   node scripts/update-ohel-shmuel.mjs            check the picture; if it changed, read it with
  *                                                  Gemini Vision, validate, write the JSON
  *     --check             do everything but never write
- *     --force             skip the "headers / picture / screen unchanged" shortcuts
+ *     --force             skip the "headers / picture / screen unchanged" shortcuts, and publish
+ *     --seen <file>       remember here an upload that had nothing new, so the next runs do not
+ *                         download it and ask Gemini about it again
  *     --image <file>      use a local picture instead of the live one
  *     --from-json <file>  validate a Gemini-style extraction (no download, no API, never writes)
  *     --out <file>        read / write another JSON file instead of the published one (tests)
@@ -15,10 +17,11 @@
  * public/shuls/ohel-shmuel.json is replaced only by an extraction that passed every check in
  * scripts/lib/ohel-shmuel.mjs. Anything else (bad reading, API error, server down) writes nothing
  * and exits 1, so the last good times stay on the board and GitHub emails the owner.
- * In GitHub Actions it sets the step output `changed=true|false`.
+ * In GitHub Actions it sets the step outputs `changed=true|false` and `seen=true|false` (--seen
+ * file written).
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -31,6 +34,7 @@ import {
   hashUnchanged,
   headersUnchanged,
   israelDate,
+  keepTranslations,
   nothingNew,
   parseGeminiResponse,
   sameContent,
@@ -61,7 +65,7 @@ const opt = (name) => {
 
 const now = new Date();
 /** What the one-line run log reports. */
-const run = { etag: '-', lastModified: '-', picture: 'unchanged', gemini: 'no', changed: false, result: '' };
+const run = { etag: '-', lastModified: '-', picture: 'unchanged', gemini: 'no', changed: false, seen: false, result: '' };
 
 /** One line per run in the Action log: when the shul really changes its screen can be read off it. */
 function finish(result, code = 0) {
@@ -71,7 +75,7 @@ function finish(result, code = 0) {
     `[ohel-shmuel] ${now.toISOString().slice(0, 19)}Z (Israel ${israel}) | ETag ${run.etag} | Last-Modified ${run.lastModified}` +
       ` | picture ${run.picture} | Gemini called: ${run.gemini} | changed: ${run.changed ? 'yes' : 'no'} | ${run.result}`,
   );
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${run.changed}\n`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${run.changed}\nseen=${run.seen}\n`);
   process.exitCode = code;
 }
 
@@ -191,6 +195,19 @@ const summary = (f) =>
 async function main() {
   const outFile = opt('--out') ?? OUT;
   const prev = readJson(outFile);
+  /*
+   * The last upload that was looked at: the published one, or a later one that was compared with
+   * it and had nothing new. Without the second, every run until the next upload would read it again.
+   */
+  const seenFile = opt('--seen');
+  const seen = seenFile ? readJson(seenFile) : null;
+  const known = seen?.publishedSha256 && seen.publishedSha256 === prev?.source?.sha256 ? seen : prev?.source;
+  const remember = (source) => {
+    if (!seenFile || !prev?.source?.sha256 || has('--check')) return;
+    mkdirSync(dirname(resolve(seenFile)), { recursive: true });
+    writeFileSync(seenFile, `${JSON.stringify({ ...source, publishedSha256: prev.source.sha256 })}\n`);
+    run.seen = true;
+  };
 
   const jsonFile = opt('--from-json');
   if (jsonFile) {
@@ -211,21 +228,29 @@ async function main() {
     picture = { image: readFileSync(imageFile), etag: '', lastModified: statSync(imageFile).mtime.toUTCString() };
     run.lastModified = `${picture.lastModified} (local file)`;
   } else {
-    picture = await livePicture(prev?.source, force);
+    picture = await livePicture(known, force);
     if (!picture) return finish('same picture as last time (headers), nothing to do');
   }
   const { image } = picture;
   if (image.length < 20_000 || image[0] !== 0xff || image[1] !== 0xd8) return fail(['the downloaded file is not a JPEG picture']);
   const sha256 = createHash('sha256').update(image).digest('hex');
-  const same = hashUnchanged(prev?.source, sha256);
-  if (same && !force) return finish('same picture as last time (SHA-256), nothing to do');
+  const same = hashUnchanged(known, sha256);
+  if (same && !force) {
+    remember({ ...known, etag: picture.etag, ...(picture.lastModified ? { lastModified: picture.lastModified } : {}) });
+    return finish('same picture as last time (SHA-256), nothing to do');
+  }
 
   // The picture's own day. A server without Last-Modified: the day we saw it.
   const modified = Number.isFinite(Date.parse(picture.lastModified)) ? new Date(picture.lastModified) : now;
   const lastModified = modified.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const { screen, panel } = fingerprint(image);
-  if (!force && screenUnchanged(prev?.source, { lastModified, screen })) {
+  // "Today" and "tomorrow" in the announcements count from the day the panel first looked like this.
+  const pictureDate = israelDate(modified);
+  const panelSince = panel && known?.panel === panel && known.panelSince ? known.panelSince : pictureDate;
+  const source = { etag: picture.etag, lastModified, sha256, ...(screen ? { screen, panel, panelSince } : {}) };
+  if (!force && screenUnchanged(known, { lastModified, screen })) {
     run.picture = 'new upload, same screen';
+    remember(source);
     return finish('only the clock and other moving parts changed, nothing to do');
   }
   run.picture = same ? 'unchanged (--force)' : 'CHANGED';
@@ -236,13 +261,9 @@ async function main() {
     return finish('GEMINI_API_KEY not set — skipped');
   }
 
-  // "Today" and "tomorrow" in the announcements count from the day the panel first looked like this.
-  const pictureDate = israelDate(modified);
-  const panelSince = panel && prev?.source?.panel === panel && prev.source.panelSince ? prev.source.panelSince : pictureDate;
   run.gemini = 'yes';
   const { raw, model } = await askGemini(image, { pictureDate, panelSince }, key);
-  const source = { etag: picture.etag, lastModified, sha256, ...(screen ? { screen, panel, panelSince } : {}) };
-  const file = buildFile(raw, { source, now, extractedBy: model });
+  const file = keepTranslations(buildFile(raw, { source, now, extractedBy: model }), prev);
   const errors = validateFile(file, prev);
   if (errors.length) {
     console.error('Extraction as returned by Gemini:', JSON.stringify(raw));
@@ -250,9 +271,14 @@ async function main() {
   }
   console.log(`✓ read by ${model}: ${summary(file)}`);
   for (const o of file.overrides) console.log(`  ! ${o.target} ${o.status}${o.newTime ? ` → ${o.newTime}` : ''} on ${o.effectiveDate} (${o.note})`);
-  for (const a of file.announcements) if (a.effectiveDate) console.log(`  · ${a.kind} for ${a.effectiveDate}: ${a.he}`);
+  for (const a of file.announcements) {
+    console.log(`  · ${a.kind}${a.effectiveDate ? ` for ${a.effectiveDate}` : ''}: ${a.he} = ${a.en ?? '(no usable English: shown in Hebrew)'}`);
+  }
 
-  if (!force && prev && nothingNew(prev, file)) return finish('same times and announcements, same day: nothing to publish');
+  if (!force && prev && nothingNew(prev, file)) {
+    remember(source);
+    return finish('same times and announcements, same day: nothing to publish');
+  }
   const what = prev && sameContent(prev, file) ? 'same times, new day' : 'new times or announcements';
   if (has('--check')) {
     console.log(formatFile(file));

@@ -11,6 +11,7 @@ import {
   buildGeminiRequest,
   buildPrompt,
   addDays,
+  cleanEnglish,
   cleanText,
   cleanTime,
   entryId,
@@ -19,9 +20,11 @@ import {
   headersUnchanged,
   isDate,
   israelDate,
+  keepTranslations,
   nothingNew,
   parseGeminiResponse,
   sameContent,
+  sameTimes,
   screenUnchanged,
   validateFile,
 } from '../scripts/lib/ohel-shmuel.mjs';
@@ -166,13 +169,76 @@ describe('the day a notice is for', () => {
     ]);
     const e = build(read('evening.extraction.json'));
     expect(validateFile(e)).toEqual([]);
-    expect(e.overrides).toEqual([{ target: 'wd-shacharit-0645', status: 'canceled', note: 'מחר אין מניין שחרית בשעה 06:45', effectiveDate: '2026-12-23' }]);
+    expect(e.overrides).toEqual([{ target: 'wd-shacharit-0645', status: 'canceled', note: 'מחר אין מניין שחרית בשעה 06:45', en: 'No 6:45 AM Shacharit', effectiveDate: '2026-12-23' }]);
   });
 
   it('date helpers', () => {
     expect(israelDate('2026-12-22T22:30:00Z')).toBe('2026-12-23');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect([isDate('2026-12-23'), isDate('2026-02-30'), isDate('23.12.2026'), isDate('')]).toEqual([true, false, false, false]);
+  });
+});
+
+describe('English next to the Hebrew', () => {
+  it('every announcement and override note carries both; the prompt and the schema ask for both', () => {
+    const f = build(read('evening.extraction.json'));
+    for (const x of [...f.announcements, ...f.overrides]) expect(x.en).toMatch(/^[A-Z][ -~]+$/);
+    expect(f.announcements[1]).toMatchObject({ en: 'Daf Yomi with the Rav', room: 'במקלט', roomEn: 'Miklat' });
+    const { announcements, overrides } = (EXTRACTION_SCHEMA as any).properties;
+    expect(announcements.items.required).toEqual(['kind', 'he', 'en']);
+    expect(overrides.items.required).toEqual(expect.arrayContaining(['note', 'en']));
+    // The Hebrew is written before its translation.
+    const order: string[] = announcements.items.propertyOrdering;
+    expect(order.indexOf('he')).toBeLessThan(order.indexOf('en'));
+    expect(Object.keys(announcements.items.properties).sort()).toEqual([...order].sort());
+    const prompt = buildPrompt({ pictureDate: '2026-12-23', panelSince: '2026-12-23' });
+    for (const word of ['Shacharit', 'Mincha', 'Maariv', 'Mazal Tov', 'Kiddush', 'Shiur', 'Beit Midrash', 'Heichal', 'Sukkah']) expect(prompt).toContain(word);
+  });
+
+  it('a translation must name the same times as the Hebrew', () => {
+    expect(sameTimes('מנחה היום 16:40 במקום 16:25', 'Mincha at 4:40 PM instead of 4:25 PM')).toBe(true);
+    expect(sameTimes('מנחה 16:40', 'Mincha at 16:40')).toBe(true);
+    expect(sameTimes('ערבית 8:30', 'Maariv at 8:30 PM')).toBe(true);
+    expect(sameTimes('קידוש בשעה 8', 'Kiddush at 8 PM')).toBe(true);
+    expect(sameTimes('שיעור', 'Shiur, 9:30 AM', '09:30')).toBe(true);
+    expect(sameTimes('מנחה 16:40', 'Mincha at 4:40 AM')).toBe(false);
+    expect(sameTimes('מנחה 16:40 במקום 16:25', 'Mincha at 4:40 PM')).toBe(false);
+    expect(sameTimes('אין מניין 06:45', 'No 6:15 AM minyan')).toBe(false);
+    expect(sameTimes('קידוש לאחר התפילה', 'Kiddush at 11:00 AM')).toBe(false);
+  });
+
+  it('one that cannot be trusted is left out: the board then shows the Hebrew', () => {
+    const he = 'אין מניין 06:45';
+    expect(cleanEnglish(' No  6:45 AM minyan 😀 ', he, 300)).toBe('No 6:45 AM minyan');
+    for (const bad of [undefined, 7, '', 'x', 'No 6:45 AM מניין', 'No minyan', `No 6:45 AM minyan ${'x'.repeat(300)}`]) expect(cleanEnglish(bad, he, 300)).toBe('');
+    const x = extraction();
+    delete x.announcements[0].en;
+    x.announcements[1].roomEn = 'בסוכה';
+    const f = build(x);
+    expect(validateFile(f)).toEqual([]);
+    expect(f.announcements[0]).not.toHaveProperty('en');
+    expect(f.announcements[1]).not.toHaveProperty('roomEn');
+  });
+
+  it('but keeps the English it was published with, for the same Hebrew and the same day', () => {
+    const without = () => {
+      const x = extraction();
+      for (const a of x.announcements) delete a.en;
+      return build(x);
+    };
+    expect(sameContent(expected(), without())).toBe(false);
+    expect(keepTranslations(without(), expected()).announcements).toEqual(expected().announcements);
+    expect(keepTranslations(without(), null).announcements[0]).not.toHaveProperty('en');
+    const alert = (effectiveDate: string, en?: string) => ({ announcements: [{ id: 'a1', kind: 'alert', he: 'מחר אין מניין', effectiveDate, ...(en ? { en } : {}) }] });
+    expect(keepTranslations(alert('2026-12-24'), alert('2026-12-23', 'No minyan on Wednesday')).announcements[0]).not.toHaveProperty('en');
+  });
+
+  it('another wording of the same Hebrew is no news; the first translation is', () => {
+    const f = expected();
+    f.announcements[0].en = 'The Rav’s Daf Yomi';
+    expect(sameContent(expected(), f)).toBe(true);
+    delete f.announcements[0].en;
+    expect(sameContent(f, expected())).toBe(false);
   });
 });
 
@@ -241,6 +307,13 @@ describe('strict validation', () => {
     expect(errs((f) => delete f.announcements).join()).toMatch(/announcements list is missing/);
     expect(errs((f) => (f.announcements[0].he = '')).join()).toMatch(/2-240 characters/);
     expect(errs((f) => (f.announcements[0].he = 'א'.repeat(241))).join()).toMatch(/2-240 characters/);
+  });
+
+  it('English: optional, but never empty, overlong or half Hebrew', () => {
+    expect(errs((f) => delete f.announcements[0].en)).toEqual([]);
+    for (const en of ['', 'A', 7, 'Daf Yomi עם הרב', 'x'.repeat(301)]) expect(errs((f) => (f.announcements[0].en = en)).join()).toMatch(/announcement 1: English must be 2-300/);
+    expect(errs((f) => (f.announcements[0].roomEn = 'במקלט')).join()).toMatch(/announcement 1 room: English/);
+    expect(errs((f) => (f.overrides = [{ target: 'wd-mincha-1625', status: 'canceled', effectiveDate: DAY, en: 'אין' }])).join()).toMatch(/note: English/);
   });
 
   it('empty or missing lists, duplicate ids, wrong shape', () => {
@@ -331,7 +404,7 @@ describe('update script, end to end', () => {
       writeFileSync(ghOut, '');
       const base = { PATH: process.env.PATH ?? '', GITHUB_OUTPUT: ghOut, SHUL_TEST_NO_WAIT: '1' };
       execFile(process.execPath, ['--import', `./${DIR}/mock-fetch.mjs`, 'scripts/update-ohel-shmuel.mjs', '--out', out, ...args], { env: { ...base, ...env } }, (err, so, se) => {
-        done({ code: err ? Number(err.code) : 0, log: so + se, output: readFileSync(ghOut, 'utf8').trim() });
+        done({ code: err ? Number(err.code) : 0, log: so + se, output: readFileSync(ghOut, 'utf8').split('\n')[0] });
       });
     });
   const publish = (patch: (f: ReturnType<typeof expected>) => void = () => undefined) => {
@@ -390,6 +463,43 @@ describe('update script, end to end', () => {
     expect(r).toMatchObject({ code: 0, output: 'changed=false' });
     expect(r.log).toMatch(/Gemini called: yes \| changed: no \| same times and announcements, same day/);
     expect(readFileSync(out, 'utf8')).toBe(before);
+  });
+
+  it('…and with --seen not read again either, until the next upload or a new publication', async () => {
+    const seen = join(tmp, 'cache', 'seen.json');
+    const other = (f: ReturnType<typeof expected>) => {
+      older(f);
+      f.source = { ...f.source, screen: 'd'.repeat(64), panel: REAL.panel, panelSince: '2026-12-22', lastModified: '2026-12-22T08:33:27Z' };
+    };
+    publish(other);
+    const first = await start(['--seen', seen], { GEMINI_API_KEY: KEY });
+    expect(first.log).toMatch(/Gemini called: yes \| changed: no/);
+    expect(JSON.parse(readFileSync(seen, 'utf8'))).toMatchObject({ etag: source.etag, lastModified: source.lastModified, ...REAL, publishedSha256: '0'.repeat(64) });
+    // Half an hour later: the same upload costs one HEAD.
+    const second = await start(['--seen', seen], { GEMINI_API_KEY: KEY });
+    expect(second.log).toMatch(/requests: HEAD picture$/m);
+    // Another file was published since: what was compared with the old one no longer counts.
+    publish((f) => {
+      other(f);
+      f.source.sha256 = '1'.repeat(64);
+    });
+    expect((await start(['--seen', seen], { GEMINI_API_KEY: KEY })).log).toMatch(/Gemini called: yes/);
+    // --force reads and publishes whatever was seen.
+    const forced = await start(['--seen', seen, '--force'], { GEMINI_API_KEY: KEY });
+    expect(forced).toMatchObject({ code: 0, output: 'changed=true' });
+    rmSync(seen);
+  });
+
+  it('a published file from before the translations gets them with the next reading', async () => {
+    publish((f) => {
+      older(f);
+      f.source = { ...f.source, screen: 'd'.repeat(64) };
+      for (const a of f.announcements) delete a.en;
+    });
+    const r = await start([], { GEMINI_API_KEY: KEY });
+    expect(r).toMatchObject({ code: 0, output: 'changed=true' });
+    expect(r.log).toContain('= Daf Yomi with the Rav');
+    expect(JSON.parse(readFileSync(out, 'utf8')).announcements).toEqual(expected().announcements);
   });
 
   it('an evening notice, read again after midnight, keeps the day it was written on', async () => {

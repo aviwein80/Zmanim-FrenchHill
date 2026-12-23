@@ -1,11 +1,15 @@
 import { byId, part, setAttr, setHidden, setText } from './dom';
 import {
-  announcementText,
+  announcementLine,
   formatStamp,
+  itemLabel,
+  lineName,
   nextMinyanText,
   shulRows,
+  type Lang,
   type OvLine,
   type ShulCardView,
+  type ShulDayView,
   type ShulFile,
   type ShulItem,
   type ShulOverlayView,
@@ -16,11 +20,9 @@ import { formatCountdownMinutes, formatTimeIn, getBoardTimeZone, type TimeFormat
 /** Most minyanim the card ever shows. */
 export const CARD_ROWS = 5;
 /** Lines per column of the expanded card (the updater's limits keep every real day within it). */
-export const OV_LINES = 20;
+export const OV_LINES = 18;
 /** Announcement slots of the expanded card (the updater accepts at most this many). */
 const OV_ANNOUNCEMENTS = 20;
-/** More lines than this in a column: tighter type. */
-const DENSE_LINES = 14;
 
 interface CardRow {
   li: HTMLElement;
@@ -37,12 +39,20 @@ interface OvRow {
   li: HTMLElement;
   he: HTMLElement;
   room: HTMLElement;
-  day: HTMLElement;
+  en: HTMLElement;
   flag: HTMLElement;
-  cd: HTMLElement;
   old: HTMLElement;
   main: HTMLElement;
   suf: HTMLElement;
+}
+
+interface OvDay {
+  name: HTMLElement;
+  date: HTMLElement;
+  extra: HTMLElement;
+  notes: HTMLElement;
+  /** Shacharit | Mincha, Maariv and the rest */
+  cols: OvRow[][];
 }
 
 export type ShulCardState = { kind: 'view'; file: ShulFile; view: ShulCardView } | { kind: 'msg'; title: string; sub: string };
@@ -80,14 +90,19 @@ export class ShulUI {
   private readonly msgSub = byId('shul-msg-sub');
   private readonly rows: CardRow[];
 
-  private readonly ovDay = byId('sov-day');
+  private readonly divider = byId('shul-day-line');
+  private readonly dividerDate = byId('shul-day-date');
+
+  private readonly ovNext = byId('sov-next');
   private readonly ovFoot = byId('sov-foot');
   private readonly ovCols = byId('sov-cols');
+  private readonly ovDays: OvDay[];
   private readonly ovAnn = byId('sov-ann');
   private readonly ovAnnList = byId('sov-ann-list');
-  private readonly ovLists: HTMLElement[];
-  private readonly ovRows: OvRow[][];
+  private readonly ovLang = byId('sov-lang');
   private readonly ovAnnRows: { li: HTMLElement; when: HTMLElement; text: HTMLElement }[];
+  /** Announcements in the expanded card: English, or the shul's own Hebrew (EN / עב). */
+  private annLang: Lang = 'en';
 
   constructor() {
     this.rows = buildRows(
@@ -109,26 +124,31 @@ export class ShulUI {
         };
       },
     );
-    this.ovLists = Array.from(this.ovCols.querySelectorAll<HTMLElement>('.sov-list'));
-    this.ovRows = this.ovLists.map((list) =>
-      buildRows(
-        list,
-        OV_LINES,
-        '<span class="ov-he" dir="rtl" lang="he"></span><span class="ov-room" dir="rtl" lang="he"></span><span class="ov-days"></span>' +
-          `<span class="mi-flag"></span><span class="ov-cd"></span><span class="ov-t">${TIME_HTML}</span>`,
-        (li) => ({
-          li,
-          he: part(li, '.ov-he'),
-          room: part(li, '.ov-room'),
-          day: part(li, '.ov-days'),
-          flag: part(li, '.mi-flag'),
-          cd: part(li, '.ov-cd'),
-          old: part(li, '.t-old'),
-          main: part(li, '.t-main'),
-          suf: part(li, '.t-suf'),
-        }),
+    this.rows.forEach((r, i) => (r.li.style.order = String(2 * i + 1))); // even numbers: the divider
+    this.ovDays = Array.from(this.ovCols.querySelectorAll<HTMLElement>('.sov-dayview')).map((box) => ({
+      name: part(box, '.day-name'),
+      date: part(box, '.day-date'),
+      extra: part(box, '.day-extra'),
+      notes: part(box, '.sov-notes'),
+      cols: Array.from(box.querySelectorAll<HTMLElement>('.sov-list')).map((list) =>
+        buildRows(
+          list,
+          OV_LINES,
+          '<span class="ov-en"></span><span class="ov-he" dir="rtl" lang="he"></span><span class="ov-room" dir="rtl" lang="he"></span>' +
+            `<span class="mi-flag"></span><span class="ov-t">${TIME_HTML}</span>`,
+          (li) => ({
+            li,
+            en: part(li, '.ov-en'),
+            he: part(li, '.ov-he'),
+            room: part(li, '.ov-room'),
+            flag: part(li, '.mi-flag'),
+            old: part(li, '.t-old'),
+            main: part(li, '.t-main'),
+            suf: part(li, '.t-suf'),
+          }),
+        ),
       ),
-    );
+    }));
     this.ovAnnRows = buildRows(this.ovAnnList, OV_ANNOUNCEMENTS, '<span class="ann-when" dir="ltr" lang="en"></span><span class="sov-ann-text"></span>', (li) => ({
       li,
       when: part(li, '.ann-when'),
@@ -174,9 +194,18 @@ export class ShulUI {
       r.li.classList.toggle('is-canceled', row.status === 'canceled');
       r.li.classList.toggle('is-changed', row.status === 'changed');
     });
+    // The divider sits above tomorrow's first line (flex `order`: rows are odd, it is even).
+    setHidden(this.divider, view.tomorrowAt < 0);
+    if (view.tomorrowAt >= 0) {
+      const order = String(2 * view.tomorrowAt);
+      if (this.divider.style.order !== order) this.divider.style.order = order;
+      setText(this.dividerDate, view.tomorrowText);
+    }
   }
 
+  /** English again each time the card is opened. */
   openOverlay(file: ShulFile, view: ShulOverlayView, announcements: readonly VisibleAnnouncement[], now: number, fmt: TimeFormat): void {
+    this.annLang = 'en';
     setHidden(this.overlay, false);
     this.renderOverlay(file, view, announcements, now, fmt);
   }
@@ -185,36 +214,52 @@ export class ShulUI {
     setHidden(this.overlay, true);
   }
 
+  /** EN ↔ עב; the caller renders. */
+  toggleLanguage(): void {
+    this.annLang = this.annLang === 'en' ? 'he' : 'en';
+  }
+
   /** Fill the open overlay (also each minute while it is open: countdown, next highlight). */
   renderOverlay(file: ShulFile, view: ShulOverlayView, announcements: readonly VisibleAnnouncement[], now: number, fmt: TimeFormat): void {
     const clock = (t: number): string => {
       const f = formatTimeIn(t, fmt, file.tzid);
       return f.suffix ? `${f.main} ${f.suffix}` : f.main;
     };
-    const extra = [
-      Number.isFinite(view.candles) ? `Candles ${clock(view.candles)}` : '',
-      Number.isFinite(view.tzeit) ? `Tzeit ${clock(view.tzeit)}` : '',
-    ];
-    setText(this.ovDay, [view.title, ...extra].filter(Boolean).join(' · '));
-    view.cols.forEach((lines, c) => {
-      setAttr(this.ovLists[c], 'data-dense', String(lines.length > DENSE_LINES));
-      this.ovRows[c].forEach((r, i) => this.renderLine(r, lines[i], view.next, now, fmt, file.tzid));
-    });
+    const { next } = view;
+    setText(
+      this.ovNext,
+      next ? `Next: ${itemLabel(next)} ${clock(next.time)}${view.nextIsTomorrow ? ' tomorrow' : ''} · in ${formatCountdownMinutes(next.time - now)}` : '',
+    );
+    view.days.forEach((day, d) => this.renderDay(this.ovDays[d], day, next, now, fmt, file.tzid, clock));
     setText(
       this.ovFoot,
       [`Updated ${formatStamp(file.lastModified, fmt, file.tzid)}`, 'from the shul’s lobby screen', 'Tap outside to close'].join(' · '),
     );
     setHidden(this.ovAnn, announcements.length === 0);
     setAttr(this.ovCols, 'data-ann', String(announcements.length > 0));
+    // Nothing translated: nothing to switch.
+    setHidden(this.ovLang, !announcements.some((a) => a.en));
+    setAttr(this.ovLang, 'data-lang', this.annLang);
     this.ovAnnRows.forEach((r, i) => {
       const a = announcements[i];
       setHidden(r.li, !a);
       if (!a) return;
+      const line = announcementLine(a, this.annLang, fmt);
       setText(r.when, a.when);
-      setText(r.text, announcementText(a));
+      setText(r.text, line.text);
       setAttr(r.li, 'data-kind', a.kind);
+      setAttr(r.li, 'lang', line.lang);
+      setAttr(r.li, 'dir', line.lang === 'en' ? 'ltr' : 'rtl');
     });
     this.fitAnnouncements();
+  }
+
+  private renderDay(refs: OvDay, day: ShulDayView, next: ShulItem | null, now: number, fmt: TimeFormat, tzid: string, clock: (t: number) => string): void {
+    setText(refs.name, day.name);
+    setText(refs.date, day.date);
+    setText(refs.extra, Number.isFinite(day.candles) ? `Candles ${clock(day.candles)}` : Number.isFinite(day.tzeit) ? `Tzeit ${clock(day.tzeit)}` : '');
+    setText(refs.notes, day.notes.join(' · '));
+    day.cols.forEach((lines, c) => refs.cols[c].forEach((r, i) => this.renderLine(r, lines[i], next, now, fmt, tzid)));
   }
 
   /**
@@ -234,26 +279,24 @@ export class ShulUI {
     setHidden(r.li, !line);
     if (!line) return;
     setAttr(r.li, 'class', `ov-${line.kind}`);
-    if (line.kind !== 'item') {
+    if (line.kind === 'head') {
+      setText(r.en, line.en);
       setText(r.he, line.he);
-      setText(r.room, '');
-      setText(r.day, line.kind === 'head' ? line.en : '');
-      for (const el of [r.flag, r.cd, r.old, r.main, r.suf]) setText(el, '');
+      for (const el of [r.room, r.flag, r.old, r.main, r.suf]) setText(el, '');
       return;
     }
     const it = line.item;
-    const isNext = next !== null && it.id === next.id && it.time === next.time;
     const t = formatTimeIn(it.time, fmt, tzid);
-    setText(r.he, [it.he, it.note].filter(Boolean).join(' · '));
+    setText(r.en, '');
+    setText(r.he, lineName(it));
     setText(r.room, it.room);
-    // A canceled / moved line needs the width for its tag (Hebrew here, like the line itself).
-    setText(r.day, it.status !== 'ok' ? '' : it.days === 'sun-thu' ? 'Sun–Thu' : it.days === 'fri' ? 'Fri' : '');
-    setText(r.flag, it.status === 'canceled' ? 'בוטל' : it.status === 'changed' ? 'שונה' : '');
-    setText(r.cd, isNext && it.status === 'ok' ? formatCountdownMinutes(it.time - now) : '');
+    // A moved line needs the width for both times: the old one struck, the new one on red.
+    setText(r.flag, it.status === 'canceled' ? 'בוטל' : '');
     setText(r.old, it.status === 'changed' ? formatTimeIn(it.printed, fmt, tzid).main : '');
     setText(r.main, t.main);
-    setText(r.suf, t.suffix);
-    r.li.classList.toggle('is-next', isNext);
+    // Under "Shacharit" / "Mincha" / "Maariv" the hour says it all; anything else gets its AM / PM.
+    setText(r.suf, it.role === 'other' ? t.suffix : '');
+    r.li.classList.toggle('is-next', next !== null && it.id === next.id && it.time === next.time);
     r.li.classList.toggle('is-past', it.time <= now);
     r.li.classList.toggle('is-canceled', it.status === 'canceled');
     r.li.classList.toggle('is-changed', it.status === 'changed');

@@ -1,6 +1,9 @@
 import { HDate, Locale, ParshaEvent, flags, getHolidaysOnDate, getSedra, type Event } from '@hebcal/core';
 import { ymdToHebcalDate, type YMD } from './time';
 
+/** Hebrew day and month of a civil date (its daytime), e.g. "ט״ו טבת". */
+export const hebrewDayMonth = (ymd: YMD): string => new HDate(ymdToHebcalDate(ymd)).renderGematriya(true, true);
+
 export interface HeaderInfo {
   /** e.g. "ג׳ טבת תשפ״ז" (prefixed "ליל" after sunset) */
   hebrewHe: string;

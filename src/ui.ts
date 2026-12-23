@@ -1,13 +1,13 @@
 import { arcPoint } from './arc';
-import type { HeaderInfo } from './calendar';
+import { hebrewDayMonth, type HeaderInfo } from './calendar';
 import { WEATHER_STALE_MS } from './config';
 import { PRESETS, type BoardLocation } from './location';
 import type { SearchResult } from './lookup';
 import { settingValue, type ArcPlacement, type Settings } from './settings';
 import type { SkyPhase } from './sky';
-import { countdownKey, formatCountdown, formatGregorian, formatTime, type TimeFormat } from './time';
+import { countdownKey, formatCountdown, formatGregorian, formatShortDay, formatTime, type TimeFormat, type YMD } from './time';
 import { describeWeather, type WeatherData } from './weather';
-import { ZMAN_DEFS, roundToMinute, type BoardState, type SolarWindow, type Zman, type ZmanId } from './zmanim';
+import { LIST_LINES, roundToMinute, type BoardState, type RollingList, type SolarWindow, type Zman } from './zmanim';
 
 /** Arc geometry in SVG user units (viewBox 0 0 200 116). */
 export const ARC_CX = 100;
@@ -69,6 +69,7 @@ function setTime(t: TimeEl, instant: number, fmt: TimeFormat): void {
 
 interface RowRefs {
   li: HTMLLIElement;
+  en: HTMLElement;
   q: HTMLElement;
   time: TimeEl;
   /** Secondary opinion ("72 min 8:26"), hidden on rows without one */
@@ -150,6 +151,7 @@ export class BoardUI {
   private readonly ovRelLabel = $('ov-rel-label');
   private readonly ovRel = $('ov-rel');
   private readonly ovDay = $('ov-day');
+  private readonly ovDate = $('ov-date');
   private readonly ovAlt = altRefs('ov-alt');
 
   private readonly settingsStatus = $('settings-status');
@@ -163,28 +165,34 @@ export class BoardUI {
   private readonly locMsg = $('loc-msg');
   private readonly resultBtns: { btn: HTMLButtonElement; name: HTMLElement; sub: HTMLElement }[] = [];
 
-  private readonly rows = new Map<ZmanId, RowRefs>();
+  /** One slot per line; which zman a slot shows changes as the list rolls on. */
+  private readonly rows: RowRefs[] = [];
+  private readonly dayLine: HTMLLIElement;
+  private readonly dayLineDate: HTMLElement;
+  private readonly dayLineHeb: HTMLElement;
+  /** What the list shows now (row i = the i-th of today + tomorrow). */
+  private shown: RollingList | null = null;
   /** The zman currently enlarged in the overlay (null when closed). */
   overlayZman: Zman | null = null;
 
   constructor() {
     const frag = document.createDocumentFragment();
-    for (const def of ZMAN_DEFS) {
+    for (let i = 0; i < LIST_LINES; i++) {
       const li = document.createElement('li');
       li.className = 'row';
-      li.dataset.id = def.id;
+      li.dataset.i = String(i);
+      li.style.order = String(2 * i + 1); // the even numbers in between are for the divider
+      li.hidden = true;
       li.tabIndex = 0;
       li.setAttribute('role', 'button');
       li.innerHTML =
         '<span class="row-name"><span class="row-en"></span><span class="row-q"></span></span>' +
         '<span class="row-time"><span class="row-alt" hidden><span class="alt-q"></span> <span class="alt-t"></span></span>' +
         '<span class="t-main"></span><span class="t-suf"></span></span>';
-      li.querySelector('.row-en')!.textContent = def.en;
-      const q = li.querySelector<HTMLElement>('.row-q')!;
-      q.textContent = def.q;
-      this.rows.set(def.id, {
+      this.rows.push({
         li,
-        q,
+        en: li.querySelector<HTMLElement>('.row-en')!,
+        q: li.querySelector<HTMLElement>('.row-q')!,
         time: timeEl(li.querySelector<HTMLElement>('.row-time')!),
         alt: li.querySelector<HTMLElement>('.row-alt')!,
         altQ: li.querySelector<HTMLElement>('.alt-q')!,
@@ -192,6 +200,13 @@ export class BoardUI {
       });
       frag.appendChild(li);
     }
+    this.dayLine = document.createElement('li');
+    this.dayLine.className = 'day-line';
+    this.dayLine.hidden = true;
+    this.dayLine.innerHTML = '<span class="day-name">Tomorrow</span><span class="day-date"></span><span class="day-heb" dir="rtl" lang="he"></span>';
+    this.dayLineDate = this.dayLine.querySelector<HTMLElement>('.day-date')!;
+    this.dayLineHeb = this.dayLine.querySelector<HTMLElement>('.day-heb')!;
+    frag.appendChild(this.dayLine);
     this.list.appendChild(frag);
 
     // Location picker: the preset <select> and the six search-result buttons, built once.
@@ -224,10 +239,15 @@ export class BoardUI {
     }
   }
 
-  /** The list row id under an event target, if any. */
-  rowIdFromEvent(target: EventTarget | null): ZmanId | null {
+  /** The zman of the list row under an event target, and whose day it is. */
+  rowFromEvent(target: EventTarget | null): { zman: Zman; tomorrow: YMD | null } | null {
     const li = target instanceof Element ? target.closest<HTMLElement>('.row') : null;
-    return (li?.dataset.id as ZmanId | undefined) ?? null;
+    if (!li || !this.shown) return null;
+    const { today, tomorrow, tomorrowYmd } = this.shown;
+    const i = Number(li.dataset.i);
+    if (i < today.length) return { zman: today[i], tomorrow: null };
+    const zman = tomorrow[i - today.length];
+    return zman ? { zman, tomorrow: tomorrowYmd } : null;
   }
 
   renderClock(now: number, fmt: TimeFormat): void {
@@ -246,16 +266,18 @@ export class BoardUI {
     setAttr(this.parshaSub, 'dir', info.holiday ? 'ltr' : 'rtl');
   }
 
-  renderList(state: BoardState, now: number, fmt: TimeFormat): void {
-    const zmanim = state.shown.zmanim;
-    const present = new Set<ZmanId>();
-    for (let i = 0; i < zmanim.length; i++) {
-      const z = zmanim[i];
-      const row = this.rows.get(z.id)!;
-      present.add(z.id);
-      row.li.hidden = false;
-      const order = String(i);
-      if (row.li.style.order !== order) row.li.style.order = order;
+  /** Today's upcoming zmanim, the "Tomorrow" divider, tomorrow's first ones. The next zman is always on top. */
+  renderList(list: RollingList, fmt: TimeFormat): void {
+    this.shown = list;
+    const n = list.today.length;
+    for (let i = 0; i < this.rows.length; i++) {
+      const row = this.rows[i];
+      const z = i < n ? list.today[i] : list.tomorrow[i - n];
+      row.li.hidden = !z;
+      if (!z) continue;
+      setAttr(row.li, 'data-id', z.id);
+      setAttr(row.li, 'data-day', i < n ? 'today' : 'tomorrow');
+      setText(row.en, z.en);
       setText(row.q, z.q);
       setTime(row.time, z.time, fmt);
       row.alt.hidden = z.alt === null;
@@ -264,16 +286,17 @@ export class BoardUI {
         setText(row.altQ, z.alt.q);
         setText(row.altTime, formatTime(z.alt.time, fmt).main);
       }
-      // Next / past / sort follow the main time only.
-      row.li.classList.toggle('is-past', z.time <= now);
-      row.li.classList.toggle('is-next', i === state.nextIndex);
+      row.li.classList.toggle('is-next', i === 0);
     }
-    for (const [id, row] of this.rows) {
-      if (!present.has(id)) row.li.hidden = true;
+    const divider = list.tomorrow.length > 0;
+    this.dayLine.hidden = !divider;
+    if (divider) {
+      const order = String(2 * n);
+      if (this.dayLine.style.order !== order) this.dayLine.style.order = order;
+      setText(this.dayLineDate, formatShortDay(list.tomorrowYmd));
+      setText(this.dayLineHeb, hebrewDayMonth(list.tomorrowYmd));
     }
-    this.list.classList.toggle('is-tomorrow', state.isTomorrow);
-    setAttr(this.list, 'aria-label', state.isTomorrow ? "Tomorrow's zmanim" : "Today's zmanim");
-    this.list.dataset.count = String(zmanim.length);
+    setAttr(this.list, 'data-count', String(n + list.tomorrow.length + (divider ? 1 : 0)));
   }
 
   renderHero(state: BoardState, fmt: TimeFormat): void {
@@ -356,7 +379,8 @@ export class BoardUI {
     this.wx.classList.toggle('is-stale', stale);
   }
 
-  openOverlay(z: Zman, isTomorrow: boolean, now: number, fmt: TimeFormat): void {
+  /** `tomorrow`: the date when the zman is tomorrow's, else null. */
+  openOverlay(z: Zman, tomorrow: YMD | null, now: number, fmt: TimeFormat): void {
     this.overlayZman = z;
     this.ovRelKey = 0;
     setText(this.ovName, z.en);
@@ -364,7 +388,9 @@ export class BoardUI {
     setText(this.ovHe, z.he);
     setTime(this.ovTime, z.time, fmt);
     setAlt(this.ovAlt, z, fmt);
-    setText(this.ovDay, isTomorrow ? 'Tomorrow' : 'Today');
+    setText(this.ovDay, tomorrow ? 'Tomorrow' : 'Today');
+    setText(this.ovDate, tomorrow ? formatShortDay(tomorrow) : '');
+    this.ovDay.classList.toggle('is-tomorrow', tomorrow !== null);
     this.renderOverlayRel(z, now);
     this.overlay.hidden = false;
   }

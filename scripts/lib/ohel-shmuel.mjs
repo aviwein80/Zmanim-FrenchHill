@@ -7,6 +7,9 @@
  * JSON (normalised text, stable ids, override targets resolved to ids) and validateFile() decides
  * whether it may replace the published file. No network, no file system: everything here is
  * unit-tested (tests/ohel-shmuel-updater.test.ts).
+ *
+ * Every announcement keeps the shul's Hebrew (`he`) and gets an English translation (`en`). A
+ * translation that does not name the same times as the Hebrew is dropped, never published.
  */
 
 export const SCHEMA_VERSION = 1;
@@ -56,6 +59,11 @@ const DATE_WINDOW_DAYS = [-31, 400];
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HEBREW = /[\u05D0-\u05EA]/;
+
+/** Longest English text of an announcement / a place / an override's note. */
+const MAX_EN = 300;
+const MAX_ROOM_EN = 30;
+const MAX_NOTE_EN = 200;
 
 /** @param {unknown} t */
 export const isTime = (t) => typeof t === 'string' && HHMM.test(t);
@@ -150,12 +158,15 @@ export const EXTRACTION_SCHEMA = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        required: ['kind', 'he'],
+        required: ['kind', 'he', 'en'],
+        propertyOrdering: ['kind', 'he', 'en', 'time', 'room', 'roomEn', 'effectiveDate'],
         properties: {
           kind: S('Kind of announcement', { enum: KINDS, format: 'enum' }),
           he: S('The full Hebrew text, understandable on its own, without the time and the bracketed place given separately'),
+          en: S('Natural, concise English translation of he, by the rules under "English"'),
           time: S('HH:MM of a shiur / event; empty if none'),
           room: S('The bracketed place of a shiur / event, without the brackets; empty if none'),
+          roomEn: S('room in English, without "in"; empty if none'),
           effectiveDate: S('YYYY-MM-DD, the (last) day this is about. Always for an alert; for other kinds only if the text names one particular day, else empty'),
         },
       },
@@ -164,7 +175,8 @@ export const EXTRACTION_SCHEMA = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        required: ['list', 'role', 'time', 'status', 'effectiveDate', 'note'],
+        required: ['list', 'role', 'time', 'status', 'effectiveDate', 'note', 'en'],
+        propertyOrdering: ['list', 'role', 'time', 'status', 'newTime', 'effectiveDate', 'note', 'en'],
         properties: {
           list: S('The list that holds the affected line', { enum: ['weekday', 'shabbat'], format: 'enum' }),
           role: S('role of the affected line', { enum: ROLES, format: 'enum' }),
@@ -173,6 +185,7 @@ export const EXTRACTION_SCHEMA = {
           newTime: S('Only for "changed": the new time, HH:MM; else empty'),
           effectiveDate: S('YYYY-MM-DD, the day on which this line is canceled or moved'),
           note: S('The announcement words behind this change, in Hebrew, short'),
+          en: S('note in English, by the rules under "English"'),
         },
       },
     },
@@ -218,6 +231,15 @@ Which day: these announcements were written on ${panelSince}. "היום", "הע�
    ${calendar}
 
 overrides: for every announcement that cancels or moves a minyan, add one item per affected line of the weekday or Shabbat list (list + role + time exactly as you transcribed it there), with status "canceled" or "changed" (then newTime) and its effectiveDate by the rules above. Several days: one item per day, at most the next 7 days. A line of the Shabbat list: the date of that Shabbat (its Friday for "erevMincha"). If nothing is canceled or moved, return an empty array.
+
+English: the board shows the announcements in English to people who may not read Hebrew, so en must say exactly what he says: nothing added, nothing left out, no time or name changed.
+   - Natural and concise, as an English-speaking shul would write it, on one line, if possible under 80 characters. No Hebrew letters.
+   - Keep the usual shul words: Shacharit, Mincha, Mincha Gedola, Maariv, Shabbat, Motzei Shabbat, Rosh Chodesh, Yom Tov, minyan, Mazal Tov, Kiddush, Shiur, Daf Yomi, Masechet (then the tractate, e.g. Masechet Pesachim), Beit Midrash, Heichal, Sukkah, Gabbai. הרב before a name = "Rav". המרא דאתרא הרב, מורינו הרב = "the Rav" when no name follows, else "Rav" and the name.
+   - Names in their usual English spelling, the same person always the same way. ר׳ = "R'". Leave out honorific abbreviations after a name (הי״ו, ני״ו, תחי׳, שליט״א).
+   - Times inside the text as "6:45 AM", "4:40 PM". The time and place given in their own fields are not repeated in en, just as in he.
+   - The board prints the date of effectiveDate next to the text. So with an effectiveDate leave out "today", "tomorrow" and that day's name. Never write "today" or "tomorrow" in en: the text is still up after midnight. If several days are meant, name them (e.g. "Wednesday and Thursday").
+   - roomEn: בהיכל = "Heichal", בסוכה = "Sukkah", במקלט = "Miklat", במבואה = "Lobby", בקומה ב׳ = "2nd floor", בבית המדרש = "Beit Midrash".
+   Examples: "מחר אין מניין שחרית בשעה 06:45" = "No 6:45 AM Shacharit"; "מזל טוב למשפחת ר׳ משה כהן, להולדת הבת תחי׳" = "Mazal Tov to R' Moshe Cohen and family on the birth of their daughter".
 
 clockOnScreen: the clock at the top of the screen.
 
@@ -289,6 +311,50 @@ export function cleanText(v) {
     .replace(/\s+/g, ' ')
     .replace(/ ([,.:;!?])(?=\s|$)/g, '$1')
     .trim();
+}
+
+/** Every clock time in a text, as minutes of the day. `half` = the text says AM / PM.
+ * @param {string} text @returns {{ min: number, half: boolean }[]} */
+function timesIn(text) {
+  return [...text.matchAll(/(?<![\d:])(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?m\b|(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])/gi)].map((m) =>
+    m[3]
+      ? { min: ((Number(m[1]) % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0)) * 60 + Number(m[2] ?? 0), half: true }
+      : { min: Number(m[4]) * 60 + Number(m[5]), half: false },
+  );
+}
+
+/**
+ * People act on these texts, so a translation counts only if it names the same times as the
+ * Hebrew: every time of `he`, and none that is neither in `he` nor the item's own `time`.
+ * A Hebrew "8:30" may be the evening's; "16:40" may not become 4:40 AM.
+ * @param {string} he @param {string} en @param {string} [time]
+ */
+export function sameTimes(he, en, time = '') {
+  const same = (/** @type {number} */ h, /** @type {{ min: number, half: boolean }} */ e) =>
+    e.min === h || (e.half ? h < 780 && e.min === h + 720 : h >= 780 && e.min === h - 720);
+  const inHe = timesIn(he).map((t) => t.min);
+  const inEn = timesIn(en);
+  // "בשעה 8" has no colon: a whole hour in the English may come from a bare number.
+  const bare = [...he.matchAll(/(?<![\d:.])(\d{1,2})(?![\d:.])/g)].map((m) => Number(m[1]) * 60);
+  const known = [...inHe, ...bare, ...(isTime(time) ? [minutes(time)] : [])];
+  return inHe.every((h) => inEn.some((e) => same(h, e))) && inEn.every((e) => known.some((h) => same(h, e)));
+}
+
+/**
+ * The English of a Hebrew text, or '' when it cannot be trusted (missing, Hebrew left in it, far
+ * too long, or other times than the Hebrew): the board then shows the Hebrew.
+ * @param {unknown} v @param {string} he @param {number} max @param {string} [time]
+ */
+export function cleanEnglish(v, he, max, time) {
+  if (typeof v !== 'string') return '';
+  const en = v
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(EMOJI, '')
+    .replace(PHONE, '')
+    .replace(/\s+/g, ' ')
+    .replace(/ ([,.:;!?])(?=\s|$)/g, '$1')
+    .trim();
+  return en.length < 2 || en.length > max || HEBREW.test(en) || !sameTimes(he, en, time) ? '' : en;
 }
 
 /** "6:09" → "06:09"; anything else is left for the validator to reject.
@@ -382,8 +448,12 @@ export function buildFile(raw, { source, now, extractedBy }) {
           const out = { id: `a${i + 1}`, kind: a?.kind ?? '', he: cleanText(a?.he) };
           const time = cleanTime(a?.time);
           const room = cleanRoom(a?.room);
+          const en = cleanEnglish(a?.en, out.he, MAX_EN, time);
+          const roomEn = room ? cleanEnglish(a?.roomEn, room, MAX_ROOM_EN) : '';
+          if (en) out.en = en;
           if (time) out.time = time;
           if (room) out.room = room;
+          if (roomEn) out.roomEn = roomEn;
           const date = cleanDate(a?.effectiveDate, out.he, a?.kind === 'alert' ? pictureDate : '', panelSince);
           if (date && a?.kind !== 'mazalTov') out.effectiveDate = date;
           return out;
@@ -399,11 +469,31 @@ export function buildFile(raw, { source, now, extractedBy }) {
           const newTime = cleanTime(o?.newTime);
           if (newTime) out.newTime = newTime;
           out.note = cleanText(o?.note);
+          const en = cleanEnglish(o?.en, out.note, MAX_NOTE_EN, newTime);
+          if (en) out.en = en;
           out.effectiveDate = cleanDate(o?.effectiveDate, out.note, pictureDate, panelSince);
           return out;
         })
       : null,
   };
+}
+
+/** The Hebrew of one announcement and the day it is for: what its translation depends on. */
+const sameNotice = (/** @type {any} */ a, /** @type {any} */ b) =>
+  ['he', 'time', 'room', 'effectiveDate'].every((k) => letters(k, a?.[k]) === letters(k, b?.[k]));
+
+/**
+ * An announcement that came back without usable English keeps the English it was published with,
+ * as long as its Hebrew and its day are the same.
+ * @param {any} file @param {any} prev
+ */
+export function keepTranslations(file, prev) {
+  for (const a of file.announcements ?? []) {
+    if (a.en) continue;
+    const old = prev?.announcements?.find((/** @type {any} */ p) => p.en && sameNotice(p, a));
+    if (old) a.en = old.en;
+  }
+  return file;
 }
 
 // ---------------------------------------------------------------------------- validation
@@ -449,6 +539,10 @@ export function validateFile(file, prev = null) {
   const ids = new Set();
   const checkText = (/** @type {string} */ where, /** @type {unknown} */ v, /** @type {number} */ max) => {
     if (typeof v !== 'string' || v.length > max) errors.push(`${where}: not a text of at most ${max} characters`);
+  };
+  /** English is optional (the board falls back to the Hebrew), but never empty or half Hebrew. */
+  const checkEnglish = (/** @type {string} */ where, /** @type {unknown} */ v, /** @type {number} */ max) => {
+    if (v !== undefined && (typeof v !== 'string' || v.trim().length < 2 || v.length > max || HEBREW.test(v))) errors.push(`${where}: English must be 2-${max} characters without Hebrew letters`);
   };
   for (const [list, all] of /** @type {[string, any[]][]} */ ([['weekday', weekday], ['shabbat', entries]])) {
     for (const [i, e] of all.entries()) {
@@ -508,6 +602,8 @@ export function validateFile(file, prev = null) {
       if (typeof a?.he !== 'string' || a.he.trim().length < 2 || a.he.length > 240) errors.push(`${where}: text must be 2-240 characters`);
       if (a?.time !== undefined && !isTime(a.time)) errors.push(`${where}: bad time "${a.time}"`);
       if (a?.room !== undefined) checkText(`${where} room`, a.room, 30);
+      checkEnglish(where, a?.en, MAX_EN);
+      checkEnglish(`${where} room`, a?.roomEn, MAX_ROOM_EN);
       if (a?.kind === 'alert' || a?.effectiveDate !== undefined) checkDate(where, a?.effectiveDate);
     }
   }
@@ -525,6 +621,7 @@ export function validateFile(file, prev = null) {
       if (!STATUSES.includes(o?.status)) errors.push(`${where}: unknown status "${o?.status}"`);
       if (o?.status === 'changed' && !isTime(o?.newTime)) errors.push(`${where}: "changed" without a valid newTime`);
       if (o?.note !== undefined) checkText(`${where} note`, o.note, 160);
+      checkEnglish(`${where} note`, o?.en, MAX_NOTE_EN);
     }
   }
   return errors;
@@ -532,9 +629,15 @@ export function validateFile(file, prev = null) {
 
 // ---------------------------------------------------------------------------- comparing + writing
 
-/** Hebrew text without spaces and punctuation: two readings of one picture may differ in a comma. */
-const letters = (/** @type {string} */ k, /** @type {unknown} */ v) =>
-  typeof v === 'string' && ['he', 'header', 'note', 'room', 'parsha'].includes(k) ? v.replace(/[^\p{L}\p{N}]/gu, '') : v;
+/**
+ * Hebrew text without spaces and punctuation: two readings of one picture may differ in a comma.
+ * English counts only as present or missing: the same Hebrew is worded a little differently on
+ * every reading, and that is no reason to reload the board.
+ */
+const letters = (/** @type {string} */ k, /** @type {unknown} */ v) => {
+  if (k === 'en' || k === 'roomEn') return Boolean(v);
+  return typeof v === 'string' && ['he', 'header', 'note', 'room', 'parsha'].includes(k) ? v.replace(/[^\p{L}\p{N}]/gu, '') : v;
+};
 /** @param {any} f */
 const content = (f) =>
   JSON.stringify({ w: f?.weekday, s: { ...f?.shabbat, notes: f?.shabbat?.notes?.map((/** @type {string} */ he) => ({ he })) }, a: f?.announcements, o: f?.overrides }, letters);

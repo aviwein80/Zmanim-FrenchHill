@@ -34,7 +34,7 @@ async function fixtures(ROOT) {
       ...w.slice(11, 14),
       ...Array.from({ length: 12 }, (_, i) => ({ ...w[14], id: `m${i}`, time: `${pad(17 + Math.floor(i / 2))}:${(i % 2) * 3}5` })),
     ],
-    announcements: Array.from({ length: 20 }, (_, i) => ({ id: `x${i}`, kind: i ? 'notice' : 'alert', effectiveDate: '2026-12-22', he: 'הודעה ארוכה במיוחד לציבור המתפללים '.repeat(6).trim() })),
+    announcements: Array.from({ length: 20 }, (_, i) => ({ id: `x${i}`, kind: i ? 'notice' : 'alert', effectiveDate: '2026-12-22', he: 'הודעה ארוכה במיוחד לציבור המתפללים '.repeat(6).trim(), ...(i % 5 ? { en: 'An especially long announcement for everybody who davens here. '.repeat(3).trim() } : {}) })),
   };
   const errors = lib.validateFile(changes).concat(lib.validateFile(evening), lib.validateFile(quiet), lib.validateFile(full));
   if (errors.length) throw new Error(`fixtures do not pass the updater's own checks: ${errors.join('; ')}`);
@@ -46,6 +46,8 @@ function readShul() {
   const t = (el, sel) => el.querySelector(sel).textContent;
   const vis = (el) => el.getBoundingClientRect().height > 0;
   const ann = document.querySelector('#ann');
+  const line = document.querySelector('#shul-day-line');
+  const annText = document.querySelector('#ann-text');
   return {
     state: document.querySelector('#shul').dataset.state,
     ctx: document.querySelector('#shul-ctx').textContent,
@@ -53,9 +55,13 @@ function readShul() {
     badge: vis(document.querySelector('#shul-alert')),
     stale: document.querySelector('#shul-stale').textContent,
     msg: document.querySelector('#shul-msg-title').textContent,
+    // "Tomorrow | Wed, 23 Dec" when the divider shows
+    divider: vis(line) ? [...line.children].map((el) => el.textContent).join(' | ') : '',
     rows: [...document.querySelectorAll('.mi:not([hidden])')].map((li) => {
       const time = li.querySelector('.mi-time');
       return {
+        /** Below the divider */
+        tomorrow: vis(line) && li.getBoundingClientRect().top >= line.getBoundingClientRect().bottom - 1,
         text: `${t(li, '.mi-label')} ${t(li, '.t-main')}${t(li, '.t-suf')}`,
         room: t(li, '.mi-room'),
         tag: t(li, '.mi-tag'),
@@ -69,6 +75,13 @@ function readShul() {
       text: document.querySelector('#ann-text').textContent.replace(/\u00A0/g, ' '),
       pos: document.querySelector('#ann-pos').textContent,
       kind: ann.dataset.kind,
+      lang: `${annText.lang} ${getComputedStyle(annText).direction}`,
+      /** Free space left and right of the text and its marks */
+      room: [annText, document.querySelector('#ann-mark'), document.querySelector('#ann-when')]
+        .filter(vis)
+        .map((el) => el.getBoundingClientRect())
+        .reduce(([l, r], b) => [Math.min(l, b.left), Math.max(r, b.right)], [1e4, 0])
+        .map((x, i) => Math.round(Math.abs(x - document.querySelector('#ann-body').getBoundingClientRect()[i ? 'right' : 'left']))),
       mark: vis(document.querySelector('#ann-mark')),
       when: document.querySelector('#ann-when').textContent,
       bg: getComputedStyle(ann).backgroundColor,
@@ -95,26 +108,45 @@ function readOverlay() {
       if (k.height > r.height + 1) problems.push(`"${li.textContent}" taller than its row`);
     }
   }
+  const cols = document.querySelector('#sov-cols').getBoundingClientRect();
+  for (const el of card.querySelectorAll('.sov-notes, .sov-dayview, .day-line, .day-line > *, .sov-h, .sov-h > *')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width) continue;
+    if (r.bottom > foot.top + 1) problems.push(`${el.className} runs into the footer`);
+    if (r.left < cols.left - 1 || r.right > el.closest('#sov-cols > *').getBoundingClientRect().right + 1) problems.push(`${el.className} "${el.textContent}" spills sideways`);
+  }
+  const next = document.querySelector('#sov-next').getBoundingClientRect();
+  if (document.querySelector('#sov-next').scrollWidth > next.width + 1) problems.push('header text cut off');
   const list = document.querySelector('#sov-ann-list');
-  const col = (i) =>
-    [...document.querySelectorAll('.sov-list')[i].querySelectorAll('li:not([hidden])')].map((li) => ({
+  const col = (ol) =>
+    [...ol.querySelectorAll('li:not([hidden])')].map((li) => ({
       kind: li.className.split(' ')[0],
+      en: li.querySelector('.ov-en').textContent,
       he: li.querySelector('.ov-he').textContent,
       cut: li.querySelector('.ov-he').scrollWidth > li.querySelector('.ov-he').clientWidth + 1,
       room: li.querySelector('.ov-room').textContent,
-      day: li.querySelector('.ov-days').textContent,
       flag: li.querySelector('.mi-flag').textContent,
-      time: li.querySelector('.t-main').textContent,
+      time: li.querySelector('.t-main').textContent + li.querySelector('.t-suf').textContent,
       old: li.querySelector('.t-old').textContent,
       next: li.classList.contains('is-next'),
+      past: li.classList.contains('is-past'),
     }));
+  const lang = document.querySelector('#sov-lang');
+  // What a finger hits: the button's ::after counts as the button.
+  const lr = lang.getBoundingClientRect();
+  const hit = (dx, dy) => document.elementFromPoint(lr.left + lr.width / 2 + dx, lr.top + lr.height / 2 + dy)?.closest('#sov-lang') === lang;
   return {
     open: !document.querySelector('#shul-overlay').hidden,
-    day: document.querySelector('#sov-day').textContent,
-    left: col(0),
-    right: col(1),
-    ann: [...document.querySelectorAll('#sov-ann-list li:not([hidden])')].map((li) => `${li.dataset.kind}: ${li.textContent}`),
+    next: document.querySelector('#sov-next').textContent,
+    days: [...document.querySelectorAll('.sov-dayview')].map((d) => ({
+      title: [...d.querySelectorAll('.day-line > *')].map((el) => el.textContent).filter(Boolean).join(' | '),
+      left: col(d.querySelectorAll('.sov-list')[0]),
+      right: col(d.querySelectorAll('.sov-list')[1]),
+      notes: d.querySelector('.sov-notes').textContent,
+    })),
+    ann: [...document.querySelectorAll('#sov-ann-list li:not([hidden])')].map((li) => `${li.dataset.kind} ${li.lang} ${getComputedStyle(li).direction}: ${li.textContent.replace(/\u00A0/g, ' ')}`),
     annScrolls: list.scrollHeight > list.clientHeight + 1,
+    lang: lr.width > 0 ? { on: lang.dataset.lang, text: lang.textContent, touch: hit(-21, 0) && hit(21, 0) && hit(0, -21) && hit(0, 21) } : null,
     foot: document.querySelector('#sov-foot').textContent,
     photoBtn: document.querySelector('#sov-photo').getBoundingClientRect().height,
     problems: [...new Set(problems)],
@@ -161,18 +193,30 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
     await page.waitForTimeout(60);
   };
   const texts = (s) => s.rows.map((r) => r.text).join();
+  /** Which of the rows stand under the "Tomorrow" divider, e.g. "0011" */
+  const under = (s) => s.rows.map((r) => Number(r.tomorrow)).join('');
 
   // ---- which schedule
   let s = await go('2026-12-22T14:20:00+02:00', fx.normal);
   check(
     `${tag} shul card: weekday, next 4 from now, countdown, rooms`,
-    s.state === 'ok' && s.ctx === 'Weekday' && s.next === 'in 2h 5m' && texts(s) === 'Mincha 4:25PM,Maariv 5:05PM,Maariv 6:05PM,Maariv 7:30PM' && s.rows[0].next && s.rows[0].room === 'בהיכל' && !s.badge && !s.stale,
+    s.state === 'ok' && s.ctx === 'Weekday' && s.next === 'in 2h 5m' && texts(s) === 'Mincha 4:25PM,Maariv 5:05PM,Maariv 6:05PM,Maariv 7:30PM' && s.rows[0].next && s.rows[0].room === 'בהיכל' && !s.badge && !s.stale && s.divider === '',
     JSON.stringify(s.rows),
   );
-  check(`${tag} strip: first announcement, no alert look`, s.strip && s.strip.pos === '1/6' && s.strip.kind === 'shiur' && !s.strip.mark && s.strip.when === '' && s.strip.text.endsWith('· 09:30 (במקלט)'), JSON.stringify(s.strip));
+  check(`${tag} strip: first announcement in English, left to right from the left edge, no alert look`, s.strip && s.strip.pos === '1/6' && s.strip.kind === 'shiur' && !s.strip.mark && s.strip.when === '' && s.strip.text === 'Daf Yomi with the Rav · 9:30 AM (Miklat)' && s.strip.lang === 'en ltr' && s.strip.room[0] <= 1, JSON.stringify(s.strip));
   await audit('weekday');
+  s = await go('2026-12-22T21:29:57+02:00');
+  const full4 = `${texts(s)} ${s.divider}`;
+  await page.waitForFunction(() => !document.querySelector('#shul-day-line').hidden, null, { timeout: 6000 }).catch(() => {});
+  s = await page.evaluate(readShul);
+  check(
+    `${tag} shul card: fewer than 4 left today → tomorrow's first Shacharit under a dated "Tomorrow" divider (live, 21:30)`,
+    full4 === 'Maariv 9:30PM,Maariv 10:00PM,Maariv 10:30PM,Maariv 11:00PM ' && texts(s) === 'Maariv 10:00PM,Maariv 10:30PM,Maariv 11:00PM,Shacharit 6:09AM' && under(s) === '0001' && s.divider === 'Tomorrow | Wed, 23 Dec' && s.rows[0].next,
+    `${full4} → ${JSON.stringify(s)}`,
+  );
+  await audit('evening rollover');
   s = await go('2026-12-22T23:20:00+02:00');
-  check(`${tag} shul card: after the last Maariv, tomorrow's Shacharit`, texts(s) === 'Shacharit 6:09AM,Shacharit 6:20AM,Shacharit 6:45AM,Shacharit 7:10AM' && s.rows.every((r) => r.tag === 'Tomorrow'), JSON.stringify(s.rows));
+  check(`${tag} shul card: after the last Maariv, tomorrow's Shacharit`, texts(s) === 'Shacharit 6:09AM,Shacharit 6:20AM,Shacharit 6:45AM,Shacharit 7:10AM' && under(s) === '1111' && s.divider === 'Tomorrow | Wed, 23 Dec', JSON.stringify(s));
   await audit('late night');
   s = await go('2026-12-25T08:40:00+02:00');
   check(`${tag} shul card: Friday list, then Erev Shabbat Mincha; note that the picture is from 22 Dec`, s.ctx === 'Friday' && s.stale === 'Shul times from 22 Dec' && texts(s) === 'Shacharit 8:50AM,Shacharit 9:10AM,Shacharit 9:30AM,Erev Shabbat Mincha 4:30PM', JSON.stringify(s));
@@ -181,7 +225,7 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   const before = s.ctx;
   await page.waitForFunction(() => document.querySelector('#shul-ctx').textContent === 'Erev Shabbat', null, { timeout: 6000 }).catch(() => {});
   s = await page.evaluate(readShul);
-  check(`${tag} shul card: switches to the Shabbat list at candle lighting (live, 16:06)`, before === 'Friday' && s.ctx === 'Erev Shabbat' && s.rows[1].tag === 'Shabbat', `${before} → ${s.ctx}`);
+  check(`${tag} shul card: switches to the Shabbat list at candle lighting (live, 16:06)`, before === 'Friday' && s.ctx === 'Erev Shabbat' && under(s) === '0111' && s.divider === 'Tomorrow | Shabbat, 26 Dec' && s.rows[1].text === 'Shacharit 6:15AM', `${before} → ${s.ctx} ${s.divider}`);
   await audit('erev shabbat');
   s = await go('2026-12-26T15:00:00+02:00');
   check(`${tag} shul card: Shabbat afternoon`, s.ctx === 'Shabbat · ויחי' && texts(s) === 'Mincha 3:56PM,Mincha 4:06PM,Maariv 5:21PM,Maariv 5:31PM', JSON.stringify(s));
@@ -190,7 +234,7 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   const lastCtx = s.ctx;
   await page.waitForFunction(() => document.querySelector('#shul-ctx').textContent === 'Motzei Shabbat', null, { timeout: 6000 }).catch(() => {});
   s = await page.evaluate(readShul);
-  check(`${tag} shul card: after the last Shabbat line, Sunday morning and no weekday Maariv (live, 18:21)`, lastCtx === 'Shabbat · ויחי' && s.ctx === 'Motzei Shabbat' && texts(s) === 'Shacharit 6:09AM,Shacharit 6:20AM,Shacharit 6:45AM,Shacharit 7:10AM' && s.rows.every((r) => r.tag === 'Tomorrow'), `${lastCtx} → ${s.ctx} ${texts(s)}`);
+  check(`${tag} shul card: after the last Shabbat line, Sunday morning and no weekday Maariv (live, 18:21)`, lastCtx === 'Shabbat · ויחי' && s.ctx === 'Motzei Shabbat' && texts(s) === 'Shacharit 6:09AM,Shacharit 6:20AM,Shacharit 6:45AM,Shacharit 7:10AM' && under(s) === '1111' && s.divider === 'Tomorrow | Sun, 27 Dec', `${lastCtx} → ${s.ctx} ${texts(s)} ${s.divider}`);
   await audit('motzei shabbat');
 
   // ---- canceled / changed minyanim, alerts
@@ -202,7 +246,7 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   );
   check(`${tag} alert badge in the shul card header`, s.badge);
   const calmBg = 'rgb(255, 250, 241)';
-  check(`${tag} strip: the alert comes first, highlighted with "!"`, s.strip.kind === 'alert' && s.strip.mark && s.strip.bg !== calmBg && s.strip.pos === '1/6' && s.strip.text.includes('06:45') && s.strip.when === 'Today, 22 Dec', JSON.stringify(s.strip));
+  check(`${tag} strip: the alert comes first, highlighted with "!"`, s.strip.kind === 'alert' && s.strip.mark && s.strip.bg !== calmBg && s.strip.pos === '1/6' && s.strip.text === 'Please note: no 6:45 AM Shacharit' && s.strip.lang === 'en ltr' && s.strip.room[0] <= 1 && s.strip.when === 'Today, 22 Dec', JSON.stringify(s.strip));
   await audit('canceled');
   s = await go('2026-12-22T14:20:00+02:00');
   check(`${tag} changed minyan: new time, old time struck, tagged, countdown to the new time`, s.rows[0].text === 'Mincha 4:40PM' && s.rows[0].old === '4:25' && s.rows[0].flag === 'Changed' && s.rows[0].next && s.next === 'in 2h 20m', JSON.stringify(s.rows[0]));
@@ -219,14 +263,14 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   s = await go('2026-12-22T23:20:00+02:00', fx.evening);
   check(
     `${tag} evening notice: labelled "Tomorrow", tomorrow's 6:45 already struck through`,
-    s.strip.kind === 'alert' && s.strip.when === 'Tomorrow, 23 Dec' && s.rows[2].text === 'Shacharit 6:45AM' && s.rows[2].tag === 'Tomorrow' && s.rows[2].flag === 'Canceled' && s.rows[2].struck && s.badge,
+    s.strip.kind === 'alert' && s.strip.when === 'Tomorrow, 23 Dec' && s.rows[2].text === 'Shacharit 6:45AM' && s.rows[2].tomorrow && s.rows[2].flag === 'Canceled' && s.rows[2].struck && s.badge,
     JSON.stringify(s),
   );
   await audit('evening notice');
   await go('2026-12-22T23:59:57+02:00');
   await page.waitForFunction(() => document.querySelector('#ann-when').textContent.startsWith('Today'), null, { timeout: 6000 }).catch(() => {});
   s = await page.evaluate(readShul);
-  check(`${tag} evening notice: still there after midnight, now "Today" (live)`, s.strip.kind === 'alert' && s.strip.when === 'Today, 23 Dec' && s.rows[2].flag === 'Canceled' && s.rows[2].tag === '' && s.badge, JSON.stringify(s));
+  check(`${tag} evening notice: still there after midnight, now "Today" (live)`, s.strip.kind === 'alert' && s.strip.when === 'Today, 23 Dec' && s.rows[2].flag === 'Canceled' && !s.rows[2].tomorrow && s.divider === '' && s.badge, JSON.stringify(s));
   s = await go('2026-12-23T06:30:00+02:00');
   check(`${tag} evening notice: in the morning 6:45 is canceled and 7:10 is next`, s.rows[0].flag === 'Canceled' && s.rows[1].next && s.next === 'in 40m', JSON.stringify(s.rows));
   await audit('evening notice next morning');
@@ -261,6 +305,10 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   await page.tap('#ann-next');
   await page.waitForTimeout(50);
   await audit('long alert');
+  for (let i = 0; i < 3; i++) await page.tap('#ann-next');
+  s = await page.evaluate(readShul);
+  check(`${tag} strip: one without a translation shows the shul's Hebrew, right to left from the right edge`, s.strip.kind === 'notice' && s.strip.lang === 'he rtl' && s.strip.text === 'הציבור מתבקש להחזיר ספרים למקומם' && s.strip.room[1] <= 1, JSON.stringify(s.strip));
+  await audit('hebrew fallback');
   check(`${tag} shul: zero CSS animations / transitions`, (await page.evaluate(animatedElements)).length === 0);
 
   s = await go(NOON, fx.quiet);
@@ -274,12 +322,26 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   await page.waitForSelector('#shul-overlay:not([hidden])', { timeout: 1000 });
   let o = await page.evaluate(readOverlay);
   const items = (c) => c.filter((l) => l.kind === 'ov-item');
+  const count = (d) => `${items(d.left).length}+${items(d.right).length}`;
+  const cut = () => o.days.flatMap((d) => [...d.left, ...d.right]).filter((l) => l.cut).map((l) => l.he).join();
+  let [d0, d1] = o.days;
   check(
-    `${tag} expanded card: today's full weekday list with rooms, day rules, marks, all announcements; fits`,
-    o.day === 'Today · Tuesday' && items(o.left).length === 9 && items(o.right).length === 11 && o.ann.length === 6 && !o.annScrolls && o.problems.length === 0 &&
-      items(o.left)[2].flag === 'בוטל' && items(o.right)[2].flag === 'שונה' && items(o.right)[2].time === '4:40' && items(o.right)[2].old === '4:25' && items(o.right)[2].next &&
-      items(o.right)[0].day === 'Sun–Thu' && items(o.left)[0].room === 'בסוכה' && o.ann[0].startsWith('alert: ') && !items(o.left).some((l) => l.cut),
-    `${o.day}; ${items(o.left).length}+${items(o.right).length} lines; ${o.ann.length} announcements; ${o.problems.join('; ')} ${items(o.left).concat(items(o.right)).filter((l) => l.cut).map((l) => l.he).join()}`,
+    `${tag} expanded card, afternoon with 9 minyanim left: today's and tomorrow's whole lists at once, side by side; fits`,
+    d0.title === 'Today | Tue, 22 Dec' && d1.title === 'Tomorrow | Wed, 23 Dec' && count(d0) === '9+11' && count(d1) === '9+11' && d1.left[0].en === 'Shacharit' && d1.left[1].time === '6:09' && d1.left[1].he === 'נץ הנראה' &&
+      items(d0.left).every((l) => l.past) && !items(d1.left).some((l) => l.past) && o.next === 'Next: Mincha 4:40 PM · in 2h 20m' && o.problems.length === 0 && cut() === '',
+    `${d0.title} ${count(d0)}, ${d1.title} ${count(d1)}; ${o.next}; ${o.problems.join('; ')} ${cut()}`,
+  );
+  const [m0, m1] = [items(d0.right)[2], items(d1.right)[2]];
+  check(
+    `${tag} expanded card: rooms and marks, today's changes on today only`,
+    items(d0.left)[0].room === 'בסוכה' && items(d0.left)[2].flag === 'בוטל' && m0.time === '4:40' && m0.old === '4:25' && m0.next && items(d1.left)[2].flag === '' && m1.time === '4:25' && m1.old === '' && !m1.next,
+    JSON.stringify([m0, m1]),
+  );
+  const english = o.ann;
+  check(
+    `${tag} expanded card: all announcements in English, left to right; the untranslated one in Hebrew`,
+    english.length === 6 && !o.annScrolls && english[0] === 'alert en ltr: Today, 22 DecPlease note: no 6:45 AM Shacharit' && english[2] === 'shiur en ltr: Daf Yomi with the Rav · 9:30 AM (Miklat)' && english[4].startsWith('notice he rtl: ') && english.filter((a) => a.includes(' en ltr: ')).length === 5,
+    english.join(' / '),
   );
   check(`${tag} expanded card: "Updated <date time>" footer, photo button ≥ 44 px`, o.foot.startsWith('Updated 22 Dec 2026, 12:33 PM') && o.photoBtn >= 44, `${o.foot} / ${o.photoBtn}`);
   await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay.png`) });
@@ -291,7 +353,24 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   const open = () => page.tap('#shul').then(() => page.waitForSelector('#shul-overlay:not([hidden])', { timeout: 1000 }));
   const closed = () => page.evaluate(() => document.querySelector('#shul-overlay').hidden);
   await open();
-  await page.tap('#sov-day');
+  const en = (await page.evaluate(readOverlay)).lang;
+  await page.tap('#sov-lang');
+  o = await page.evaluate(readOverlay);
+  check(
+    `${tag} EN / עב: Hebrew originals on a tap (right to left, times as printed), card stays open and fits; the button is 44 px to the finger`,
+    en.on === 'en' && en.text === 'ENעב' && en.touch && o.open && o.lang.on === 'he' && o.ann.every((a) => a.includes(' he rtl: ')) && o.ann[2] === 'shiur he rtl: המרא דאתרא הרב, הדף היומי · 09:30 (במקלט)' && !o.annScrolls && o.problems.length === 0,
+    `${JSON.stringify([en, o.lang])} ${o.ann.join(' / ')} ${o.problems.join('; ')}`,
+  );
+  await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay-hebrew.png`) });
+  await page.tap('#sov-lang');
+  const again = await page.evaluate(readOverlay);
+  await page.tap('#sov-lang');
+  await page.tap('#sov-close');
+  s = await page.evaluate(readShul);
+  await open();
+  o = await page.evaluate(readOverlay);
+  check(`${tag} EN / עב: a second tap brings the English back, and so does opening the card again; the strip stays English`, again.ann.join() === english.join() && o.lang.on === 'en' && o.ann.join() === english.join() && s.strip.lang === 'en ltr', `${again.lang.on} ${o.lang.on} ${s.strip.lang}`);
+  await page.tap('#sov-next');
   const inside = !(await closed());
   await page.tap('#sov-close');
   const x = await closed();
@@ -301,16 +380,35 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   await open();
   await page.keyboard.press('Escape');
   check(`${tag} expanded card: a tap inside keeps it; ✕, a tap outside and Escape close it`, inside && x && outside && (await closed()), `${inside} ${x} ${outside}`);
-  await go('2026-12-26T11:00:00+02:00', fx.normal);
+  // Every pair of days: weekday → Friday → Shabbat → Sunday
+  const pairs = [
+    ['thursday', '2026-12-24T14:20:00+02:00', 'Today | Thu, 24 Dec', '9+11', 'Tomorrow | Fri, 25 Dec | Candles 4:06 PM', '10+1', 'Next: Mincha 4:25 PM · in 2h 5m'],
+    ['friday', '2026-12-25T15:00:00+02:00', 'Today | Fri, 25 Dec | Candles 4:06 PM', '10+1', 'Tomorrow | Shabbat, 26 Dec | Tzeit 5:21 PM', '5+10', 'Next: Erev Shabbat Mincha 4:30 PM · in 1h 30m'],
+    ['shabbat', '2026-12-26T11:00:00+02:00', 'Today | Shabbat, 26 Dec | Tzeit 5:21 PM', '5+10', 'Tomorrow | Sun, 27 Dec', '9+11', 'Next: Mincha Gedola 12:45 PM · in 1h 45m'],
+    ['motzei-shabbat', '2026-12-26T20:00:00+02:00', 'Today | Shabbat, 26 Dec | Tzeit 5:21 PM', '5+10', 'Tomorrow | Sun, 27 Dec', '9+11', 'Next: Shacharit 6:09 AM tomorrow · in 10h 9m'],
+  ];
+  for (const [name, iso, t0, c0, t1, c1, nextText] of pairs) {
+    await go(iso, fx.normal);
+    await open();
+    o = await page.evaluate(readOverlay);
+    [d0, d1] = o.days;
+    const notes = o.days.map((d) => (d.notes ? 1 : 0)).join('');
+    check(
+      `${tag} expanded card, ${name}: ${t0.split(' | ')[1]} and ${t1.split(' | ')[1]} by their own rules; fits`,
+      d0.title === t0 && count(d0) === c0 && d1.title === t1 && count(d1) === c1 && o.next === nextText && notes === o.days.map((d) => (d.title.includes('Shabbat') ? 1 : 0)).join('') && o.problems.length === 0 && cut() === '',
+      `${d0.title} ${count(d0)}, ${d1.title} ${count(d1)}; ${o.next}; ${notes}; ${o.problems.join('; ')} ${cut()}`,
+    );
+    await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay-${name}.png`) });
+  }
+  await go(NOON, fx.quiet);
   await open();
   o = await page.evaluate(readOverlay);
-  check(`${tag} expanded card on Shabbat: whole Shabbat list, candle lighting, tzeit, notes; fits`, o.day === 'Shabbat · ויחי · Candles 4:06 PM · Tzeit 5:21 PM' && items(o.left).length === 6 && items(o.right).length === 10 && o.left.filter((l) => l.kind === 'ov-note').length === 2 && o.problems.length === 0, `${o.day}; ${o.problems.join('; ')}`);
-  await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay-shabbat.png`) });
+  check(`${tag} expanded card without announcements: two days over the whole width, no EN / עב`, o.ann.length === 0 && o.lang === null && o.days.every((d) => count(d) === '9+11') && o.problems.length === 0, o.problems.join('; '));
   await go(NOON, fx.full);
   await audit('full lists');
   await open();
   o = await page.evaluate(readOverlay);
-  check(`${tag} expanded card with the longest lists the updater accepts: still fits`, items(o.left).length === 16 && items(o.right).length === 15 && o.ann.length === 20 && o.problems.length === 0, o.problems.join('; '));
+  check(`${tag} expanded card with the longest lists the updater accepts: still fits`, o.days.every((d) => count(d) === '16+15') && o.ann.length === 20 && o.problems.length === 0, `${o.days.map(count)} ${o.problems.join('; ')}`);
   await page.screenshot({ path: path.join(OUT, `${tag}-shul-overlay-full.png`) });
 
   // ---- shul photo

@@ -40,6 +40,9 @@ export function buildGeminiRequest(imageBase64: string, days: Days, ultra?: bool
 export function parseGeminiResponse(res: unknown): any;
 export function cleanText(v: unknown): string;
 export function cleanTime(v: unknown): string;
+export function sameTimes(he: string, en: string, time?: string): boolean;
+export function cleanEnglish(v: unknown, he: string, max: number, time?: string): string;
+export function keepTranslations(file: any, prev: any): any;
 export function entryId(list: 'weekday' | 'shabbat', role: string, time: string): string;
 export function buildFile(raw: unknown, meta: { source: PictureSource; now: Date; extractedBy: string }): any;
 export function validateFile(file: unknown, prev?: unknown): string[];

@@ -395,6 +395,32 @@ export function getBoardState(now: number, cache: DayCache): BoardState {
   return { today, shown, isTomorrow, nextIndex, next: shown.zmanim[nextIndex], prevTime };
 }
 
+/** Lines of the zmanim list: 16 zmanim (a whole Friday), or 15 and the "Tomorrow" divider. */
+export const LIST_LINES = 16;
+
+export interface RollingList {
+  /** Still to come today, in order; the first one is the board's `next` (unless today is over) */
+  today: readonly Zman[];
+  /** Tomorrow's first zmanim, as many as there is room for (all of them once today is over) */
+  tomorrow: readonly Zman[];
+  tomorrowYmd: YMD;
+}
+
+/**
+ * What the zmanim list shows: today's upcoming zmanim, then tomorrow's from its own schedule
+ * (its candle lighting, Shabbat, …). Passed zmanim give their lines to tomorrow's. Night zmanim
+ * belong to the day before them, so a Chatzot HaLayla after civil midnight is still today's; until
+ * it passes, yesterday's stays first in the list.
+ */
+export function getRollingList(now: number, cache: DayCache, lines = LIST_LINES): RollingList {
+  const todayYmd = civilDate(now, cache.place.tzid);
+  const tomorrowYmd = addDays(todayYmd, 1);
+  const ahead = (ymd: YMD): Zman[] => cache.get(ymd).zmanim.filter((zm) => zm.time > now);
+  const today = ahead(addDays(todayYmd, -1)).concat(ahead(todayYmd)).slice(0, lines);
+  const room = lines - today.length - 1; // the divider takes a line
+  return { today, tomorrow: room > 0 ? cache.get(tomorrowYmd).zmanim.slice(0, room) : [], tomorrowYmd };
+}
+
 /** 0…1: how far `now` is from the previous zman to the next one (UP NEXT progress bar). */
 export function zmanProgress(state: BoardState, now: number): number {
   const span = state.next.time - state.prevTime;

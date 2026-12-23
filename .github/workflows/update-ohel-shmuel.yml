@@ -1,22 +1,29 @@
 name: Update Ohel Shmuel times
 
-# WHEN IT RUNS. The shul's screen is uploaded every two hours at about :33 past the even hour
-# (Israel winter time: 18:33, 20:33, 22:33, 00:33 …), so this looks at :40.
-# GitHub's clock is UTC; Israel is UTC+2 in winter and UTC+3 in summer:
-#   Israel winter  00:40 02:40 04:40 … 22:40
-#   Israel summer  01:40 03:40 05:40 … 23:40
+# WHEN IT RUNS. Every half hour, on the hour and half hour, all day. The shul's screen is uploaded
+# every two hours at about :33 past the even hour (Israel winter time), so a new one is normally
+# picked up by the run on the next hour.
 # GitHub starts scheduled runs late, and now and then skips one, when it is busy.
 # To change the times, edit only the cron line below (UTC).
+#
+# BY HAND. Actions → Update Ohel Shmuel times → Run workflow. Tick "force" to read and publish the
+# picture again even if it did not change.
 on:
   schedule:
-    - cron: '40 */2 * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: Read the picture again and publish it, even if it did not change
+        type: boolean
+        default: false
 
 # Each run asks the shul's server whether its picture changed (a tiny request). A new upload is
 # compared without its clock; only a changed screen, or a new day, is read with Gemini Vision,
-# validated, and published if it says something new. A bad reading fails the run
-# (GitHub emails the owner) and leaves the last good times live. Without the GEMINI_API_KEY
-# secret the run says so and stops, successfully.
+# translated, validated, and published if it says something new. An upload that had nothing new is
+# remembered in the Actions cache, so that it is read once and not again every half hour. A bad
+# reading fails the run (GitHub emails the owner) and leaves the last good times live. Without the
+# GEMINI_API_KEY secret the run says so and stops, successfully.
 
 permissions:
   contents: write # commit the new JSON to main
@@ -42,12 +49,26 @@ jobs:
 
       - run: npm ci
 
+      - name: Which upload was looked at last?
+        uses: actions/cache/restore@v5
+        with:
+          path: .cache/ohel-shmuel-seen.json
+          key: ohel-shmuel-seen-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ohel-shmuel-seen-
+
       - name: Check the picture; read and validate it if it changed
         id: read
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-        run: node scripts/update-ohel-shmuel.mjs
+        run: node scripts/update-ohel-shmuel.mjs --seen .cache/ohel-shmuel-seen.json ${{ inputs.force && '--force' || '' }}
+
+      - name: Remember an upload that had nothing new
+        if: steps.read.outputs.seen == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: .cache/ohel-shmuel-seen.json
+          key: ohel-shmuel-seen-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Test and build with the new times
         if: steps.read.outputs.changed == 'true'

@@ -15,7 +15,10 @@
  *   4. offline restart: browser closed, relaunched with the network disabled (including the
  *      service worker's own fetches) → zmanim, dates and the sun/moon arc all render from the
  *      SW cache with zero console errors; then an in-place reload while offline (the 03:00 path)
- *   5. night zmanim: Erev Shabbat with Rabbeinu Tam + Chatzot HaLayla = 16 rows, no overflow;
+ *   5. the list: today's upcoming zmanim, a dated "Tomorrow" divider, tomorrow's first ones (with
+ *      its candle lighting on Thursday night, none for Shabbat); rolls on live, also at midnight;
+ *      hero and enlarged card say "Tomorrow" exactly when the zman is tomorrow's
+ *      night zmanim: a whole Friday with Rabbeinu Tam + Chatzot HaLayla = 16 rows, no overflow;
  *      after Tzeit the hero counts down to Rabbeinu Tam, then Chatzot HaLayla (live, no reload),
  *      then tomorrow's Alot; Chatzot HaLayla after civil midnight in summer
  *   6. the five auto-theme sky phases (dawn / morning / afternoon / golden / night) + manual
@@ -25,8 +28,9 @@
  *      survives an offline reload; city search (and its offline note); one-time geolocation
  *      (granted → named city; denied → calm message)
  *   8. Ohel Shmuel (scripts/verify-shul.cjs, fixture JSON of 22 Dec 2026): the shul card on a
- *      weekday / Friday / Shabbat, canceled + changed minyanim, the announcements strip (buttons,
- *      touch swipe, hidden when empty), the expanded card (fits, ~18 s), the shul photo (live,
+ *      weekday / Friday / Shabbat with its "Tomorrow" divider, canceled + changed minyanim, the
+ *      announcements strip (English, Hebrew fallback, buttons, touch swipe, hidden when empty), the
+ *      expanded card (today + tomorrow, EN / עב, fits, ~18 s), the shul photo (live,
  *      cached copy, offline), missing / broken JSON, and a new deploy reaching a running board
  *
  * Weather / geocoding APIs are answered by local mocks (deterministic; Open-Meteo rate-limits
@@ -67,6 +71,8 @@ const MOMENTS = [
   ['erev-pesach-two-holidays', '2027-04-21T10:00:00+03:00'],
   ['under-a-minute', '2026-12-13T08:21:30+02:00'],
   ['midday-12h-two-digit-hour', '2026-12-13T12:44:00+02:00'],
+  ['dawn-first-of-tomorrow', '2026-12-13T05:30:00+02:00'],
+  ['late-night-all-tomorrow', '2026-12-17T23:50:00+02:00'],
 ];
 // Settings variants audited at every moment (theme does not move layout, but cheap to cover).
 const VARIANTS = [
@@ -164,9 +170,9 @@ function auditLayout() {
     ['.hdr', '.hdr > *'],
     ['.left', '.left > *'],
     ['#hero', '#hero .hero-eyebrow, #hero .hero-name, #hero .hero-he, #hero .hero-time, #hero .hero-countdown'],
-    ['#list', '#list .row'],
+    ['#list', '#list .row, #list .day-line, #list .day-line > *'],
     ['#ann', '#ann > *, #ann-body > *'],
-    ['#shul', '#shul > *, .shul-head > *, .mi'],
+    ['#shul', '#shul > *, .shul-head > *, .mi, #shul-day-line, #shul-day-line > *'],
   ];
   for (const [outerSel, innerSel] of containers) {
     const outer = document.querySelector(outerSel).getBoundingClientRect();
@@ -186,6 +192,19 @@ function auditLayout() {
   for (let i = 1; i < rows.length; i++) {
     if (rows[i].rect.top < rows[i - 1].rect.bottom - 0.75) problems.push(`rows overlap: ${rows[i - 1].el.dataset.id} / ${rows[i].el.dataset.id}`);
   }
+  // The divider: between today's last and tomorrow's first row, there exactly when tomorrow is.
+  const divider = document.querySelector('#list .day-line');
+  const days = rows.map((r) => r.el.dataset.day);
+  if (days.join() !== days.slice().sort().join()) problems.push(`rows of today and tomorrow mixed: ${days.join()}`);
+  if (visible(divider) !== days.includes('tomorrow')) problems.push('list divider does not match its rows');
+  if (visible(divider)) {
+    const d = divider.getBoundingClientRect();
+    const at = days.indexOf('tomorrow');
+    if ((at > 0 && rows[at - 1].rect.bottom > d.top + 0.75) || rows[at].rect.top < d.bottom - 0.75) problems.push('list divider overlaps a row');
+    const kids = [...divider.children].map((el) => el.getBoundingClientRect());
+    for (let i = 1; i < kids.length; i++) if (kids[i].left < kids[i - 1].right - 0.75) problems.push('list divider: text overlaps');
+  }
+  if (!rows.length || !rows[0].el.classList.contains('is-next')) problems.push('the first row is not the next zman');
   for (const { el, rect } of rows) {
     const name = el.querySelector('.row-name').getBoundingClientRect();
     const time = el.querySelector('.row-time').getBoundingClientRect();
@@ -201,6 +220,8 @@ function auditLayout() {
   for (let i = 1; i < stack.length; i++) if (stack[i].top < stack[i - 1].bottom - 0.75) problems.push('left column: cards overlap');
   const shul = document.querySelector('#shul');
   if (shul.scrollHeight > shul.clientHeight + 1 || shul.scrollWidth > shul.clientWidth + 1) problems.push('shul card content cut off');
+  const stackRows = [...document.querySelectorAll('.mi, #shul-day-line')].filter(visible).map((el) => el.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+  for (let i = 1; i < stackRows.length; i++) if (stackRows[i].top < stackRows[i - 1].bottom - 0.75) problems.push('shul card: rows overlap');
   for (const mi of document.querySelectorAll('.mi')) {
     if (!visible(mi)) continue;
     const mr = mi.getBoundingClientRect();
@@ -284,7 +305,11 @@ async function mockNetwork(ctx, log) {
 /** Board readout used by several checks. */
 function readBoard() {
   const rows = [...document.querySelectorAll('#list .row:not([hidden])')];
+  const line = document.querySelector('#list .day-line');
   return {
+    today: rows.filter((r) => r.dataset.day === 'today').map((r) => r.dataset.id),
+    then: rows.filter((r) => r.dataset.day === 'tomorrow').map((r) => r.dataset.id),
+    divider: line.hidden ? '' : [...line.children].map((el) => el.textContent).join(' | '),
     rows: rows.length,
     ids: rows.map((r) => r.dataset.id),
     hero: document.querySelector('#hero-name').textContent,
@@ -374,11 +399,11 @@ async function verifyViewport(viewport) {
   };
 
   // ---------------------------------------------------------------- night zmanim (defaults ON)
-  let b = await goAt('2026-12-18T15:50:00+02:00');
+  let b = await goAt('2026-12-18T04:00:00+02:00');
   let problems = await page.evaluate(auditLayout);
   check(
-    `${tag} Erev Shabbat with Rabbeinu Tam + Chatzot HaLayla: 16 rows, zero overflow/clipping`,
-    b.rows === 16 && b.ids.slice(-2).join() === 'tzeitRT,chatzotLayla' && problems.length === 0,
+    `${tag} a whole Friday with Rabbeinu Tam + Chatzot HaLayla: 16 rows, zero overflow/clipping`,
+    b.rows === 16 && b.divider === '' && b.ids.slice(-2).join() === 'tzeitRT,chatzotLayla' && problems.length === 0,
     `${b.rows} rows; ${problems.slice(0, 3).join('; ')}`,
   );
   await page.screenshot({ path: path.join(OUT, `${tag}-erev-shabbat-16-rows.png`) });
@@ -397,7 +422,48 @@ async function verifyViewport(viewport) {
   const liveBefore = b.hero;
   await page.waitForFunction(() => document.querySelector('#hero-name').textContent === 'Chatzot HaLayla', null, { timeout: 9000 }).catch(() => {});
   b = await page.evaluate(readBoard);
-  check(`${tag} live tick: Rabbeinu Tam → Chatzot HaLayla with no reload`, liveBefore === 'Rabbeinu Tam' && b.hero === 'Chatzot HaLayla', `${liveBefore} → ${b.hero}`);
+  check(`${tag} live tick: Rabbeinu Tam → Chatzot HaLayla with no reload, and the list moves up`, liveBefore === 'Rabbeinu Tam' && b.hero === 'Chatzot HaLayla' && b.today.join() === 'chatzotLayla' && b.then.length === 14, `${liveBefore} → ${b.hero}; ${b.today.join()} + ${b.then.length}`);
+
+  // ---------------------------------------------------------------- the list rolls into tomorrow
+  const modal = () => page.evaluate(() => ({ day: document.querySelector('#ov-day').textContent, date: document.querySelector('#ov-date').textContent, name: document.querySelector('#ov-name').textContent, badge: getComputedStyle(document.querySelector('#ov-day')).backgroundColor !== 'rgba(0, 0, 0, 0)' }));
+  const tapRow = async (day) => {
+    const row = page.locator(`#list .row[data-day="${day}"]:not([hidden])`).first();
+    const name = await row.locator('.row-en').textContent();
+    await row.click();
+    const m = await modal();
+    await page.mouse.click(5, 5);
+    return { ...m, right: m.name === name };
+  };
+  b = await goAt('2026-12-23T14:20:00+02:00');
+  check(
+    `${tag} afternoon list: today's upcoming zmanim, "Tomorrow" with both dates, tomorrow's first ones; nothing passed`,
+    b.today.join() === 'minchaKetana,plag,shkiah,tzeit,tzeitRT,chatzotLayla' && b.then.join() === 'alot,misheyakir,netz,shmaMGA,shmaGRA,tfillaMGA,tfillaGRA,chatzot,minchaGedola' && b.divider === 'Tomorrow | Thu, 24 Dec | י״ד טבת' && !b.tomorrow,
+    JSON.stringify([b.today, b.divider, b.then]),
+  );
+  await page.screenshot({ path: path.join(OUT, `${tag}-list-afternoon.png`) });
+  const [mToday, mTomorrow] = [await tapRow('today'), await tapRow('tomorrow')];
+  check(
+    `${tag} enlarged card: "Today" for today's zman, a "Tomorrow" badge with the date for tomorrow's`,
+    mToday.right && mToday.day === 'Today' && mToday.date === '' && !mToday.badge && mTomorrow.right && mTomorrow.day === 'Tomorrow' && mTomorrow.date === 'Thu, 24 Dec' && mTomorrow.badge,
+    JSON.stringify([mToday, mTomorrow]),
+  );
+  b = await goAt('2026-12-24T19:00:00+02:00');
+  check(`${tag} Thursday evening: tomorrow is Friday, with candle lighting`, b.divider.startsWith('Tomorrow | Fri, 25 Dec') && b.then.includes('candles') && b.candles === '40 min', JSON.stringify([b.divider, b.then]));
+  b = await goAt('2026-12-25T15:00:00+02:00');
+  check(`${tag} Friday afternoon: today's candle lighting, then Shabbat without one`, b.today.includes('candles') && b.divider.startsWith('Tomorrow | Shabbat, 26 Dec') && !b.then.includes('candles'), JSON.stringify([b.today, b.divider, b.then]));
+  b = await goAt('2026-12-26T19:00:00+02:00');
+  check(`${tag} Motzei Shabbat: tomorrow is Sunday`, b.today.join() === 'chatzotLayla' && b.divider.startsWith('Tomorrow | Sun, 27 Dec') && b.then.length === 14, JSON.stringify([b.today, b.divider]));
+  // Live over midnight: "Tomorrow" becomes today on the list, the hero and the enlarged card.
+  b = await goAt('2026-12-23T23:59:56+02:00');
+  await page.click('#hero');
+  const mNight = await modal();
+  await page.mouse.click(5, 5);
+  const midnight = await page.waitForFunction(() => document.querySelector('#list .day-line').hidden, null, { timeout: 8000 }).then(() => page.evaluate(readBoard)).catch(() => b);
+  check(
+    `${tag} at midnight tomorrow's list becomes today's (live); before it the hero and its card say "Tomorrow"`,
+    b.today.length === 0 && b.then.length === 15 && b.tomorrow && mNight.day === 'Tomorrow' && mNight.date === 'Thu, 24 Dec' && midnight.today.length === 15 && midnight.then.length === 0 && !midnight.tomorrow && midnight.hero === b.hero,
+    JSON.stringify([b.divider, mNight, midnight.today.length, midnight.tomorrow]),
+  );
 
   // UP NEXT progress bar: transform-only, between 0 and 1, and it moves.
   b = await goAt('2026-12-13T10:00:00+02:00');
@@ -494,7 +560,7 @@ async function verifyViewport(viewport) {
   check(`${tag} New York: clock in America/New_York (06:0x AM for 13:0x Jerusalem)`, /^6:0\d$/.test(nyClock) && b.clock.endsWith('AM'), b.clock);
   check(`${tag} New York: diaspora candle offset (18 min) + saved location`, stored && stored.name === 'New York' && stored.tzid === 'America/New_York' && stored.il === false && stored.defaultCandleOffset === 18 && (await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).candleMins, SETTINGS_KEY)) === 18, JSON.stringify(stored));
   check(`${tag} New York: weather fetched for New York, not French Hill`, netLog.some((u) => u.includes('latitude=40.7128')) && !netLog.some((u) => u.includes('latitude=31.8050')), netLog.join(' | '));
-  b = await goAt('2026-12-18T15:00:00-05:00');
+  b = await goAt('2026-12-18T04:00:00-05:00');
   check(`${tag} New York Erev Shabbat: 16 rows, candles 18 min`, b.rows === 16 && b.candles === '18 min', `${b.rows} rows, candles "${b.candles}"`);
   problems = await page.evaluate(auditLayout);
   check(`${tag} New York layout: no overflow/clipping`, problems.length === 0, problems.slice(0, 3).join('; '));
@@ -556,7 +622,7 @@ async function verifyViewport(viewport) {
   // ---------------------------------------------------------------- tap-to-enlarge overlay
   await page.goto(URL_BASE, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#list .row:not([hidden]) .t-main').length >= 13);
-  const target = '.row[data-id="shmaGRA"]';
+  const target = ':nth-match(#list .row:not([hidden]), 3)';
   const rowName = (await page.textContent(`${target} .row-en`)).trim();
   const rowTime = (await page.textContent(`${target} .t-main`)).trim();
   const t0 = Date.now();

@@ -116,6 +116,14 @@ export function weekday(ymd: YMD): number {
   return new Date(Date.UTC(ymd.y, ymd.m - 1, ymd.d)).getUTCDay();
 }
 
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Shabbat'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "24 Dec" */
+export const formatDayMonth = (ymd: YMD): string => `${ymd.d} ${MONTH_SHORT[ymd.m - 1]}`;
+/** "Thu, 24 Dec" / "Shabbat, 26 Dec": the date next to every "Tomorrow" label. */
+export const formatShortDay = (ymd: YMD): string => `${DAY_SHORT[weekday(ymd)]}, ${formatDayMonth(ymd)}`;
+
 /**
  * hebcal reads the *device-local* Y/M/D of a JS Date, so build a local-noon Date whose
  * local calendar date equals the board's civil date (noon avoids any DST edge).
@@ -159,6 +167,13 @@ export function formatTimeIn(instant: number, format: TimeFormat, timeZone: stri
     else if (p.type === 'dayPeriod') period = p.value.toUpperCase();
   }
   return { main: `${hour}:${minute}`, suffix: period };
+}
+
+/** A printed wall-clock time ("09:30") in the board's format: "9:30 AM" / "09:30". */
+export function formatClock(hhmm: string, format: TimeFormat): string {
+  if (format === '24h') return hhmm;
+  const h = Number(hhmm.slice(0, 2));
+  return `${h % 12 || 12}${hhmm.slice(2)}\u00A0${h < 12 ? 'AM' : 'PM'}`;
 }
 
 /**

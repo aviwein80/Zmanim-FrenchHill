@@ -44,18 +44,18 @@ Seeded from `aviwein80/Zmanim1` `main` (`41b3e9a`). The shul card / overlay / up
 | `config.ts` | Timing constants (overlay 7 s, shul overlay 18 s, photo 30 s, settings idle, weather, lookup + shul + photo timeouts, app-update check 30 min, strip return-to-alert 2 min, daily reload) |
 | `location.ts` | **Pure.** `BoardLocation` `{ name, lat, lon, tzid, il, defaultCandleOffset }`, 27 `PRESETS` (French Hill first = default; Jerusalem and Bet Shemesh follow), validation (`parseLocation`, IANA check, \|lat\| ≤ 64), `localStorage` persistence. Candle default: 40 French Hill/Jerusalem/Bet Shemesh, 20 rest of Israel, 18 diaspora |
 | `lookup.ts` | One-time `getCurrentPosition` (never `watchPosition`) + reverse name/timezone; Open-Meteo city search (6 results). One AbortController/timer; calm `LookupError` messages; pure parsers are unit-tested |
-| `time.ts` | Timezone-safe helpers; display timezone = the selected city (`setBoardTimeZone`), `civilDate(instant, tz)`; `zonedInstant()` and `formatTimeIn()` (shul times in the shul's zone); `formatCountdown()` → `1h 22m` / `22m 59s` / `45s` (never `22:59`); `formatCountdownMinutes()` → `1h 12m` / `12m` (minyanim); `Intl` formatters cached per zone |
-| `zmanim.ts` | **Pure.** `makePlace()`; `computeDay(ymd, candle, place, night)` → 13–16 zmanim (MGA rows carry a 72-min `alt`; optional Rabbeinu Tam + Chatzot HaLayla; zmanim that never occur at high latitude are dropped); `getBoardState()` → next zman, `prevTime` (progress bar) and rollover; `getSolarWindow()` for the arc; small bounded day cache keyed by place + options |
+| `time.ts` | Timezone-safe helpers; display timezone = the selected city (`setBoardTimeZone`), `civilDate(instant, tz)`; `zonedInstant()` and `formatTimeIn()` (shul times in the shul's zone); `formatCountdown()` → `1h 22m` / `22m 59s` / `45s` (never `22:59`); `formatCountdownMinutes()` → `1h 12m` / `12m` (minyanim); `Intl` formatters cached per zone; `formatShortDay()` → `Thu, 24 Dec` / `Shabbat, 26 Dec` (every "Tomorrow" label), `formatClock()` for printed times |
+| `zmanim.ts` | **Pure.** `makePlace()`; `computeDay(ymd, candle, place, night)` → 13–16 zmanim (MGA rows carry a 72-min `alt`; optional Rabbeinu Tam + Chatzot HaLayla; zmanim that never occur at high latitude are dropped); `getBoardState()` → next zman, `prevTime` (progress bar) and rollover; `getRollingList()` → what the list shows (below); `getSolarWindow()` for the arc; small bounded day cache keyed by place + options |
 | `sky.ts` | **Pure.** Five auto-theme sky phases from the day's displayed zmanim: dawn (Alot→Netz), morning (→Chatzot), afternoon (→Plag), golden (→Tzeit), night (Tzeit→Alot) |
 | `arc.ts` | **Pure.** Piecewise-linear arc progress (Netz 0 → Chatzot 0.5 → Shkiah 1; Shkiah 0 → Chatzot HaLayla 0.5 → Netz 1) and SVG point math |
-| `calendar.ts` | Hebrew date (switches at Shkiah, "ליל" prefix), parsha + holidays on the Israel or diaspora schedule (`il`), today's holiday (ranked; BeHaB / Yom Kippur Katan / minor customs hidden; two significant events joined with " · ") |
+| `calendar.ts` | Hebrew date (switches at Shkiah, "ליל" prefix), parsha + holidays on the Israel or diaspora schedule (`il`), today's holiday (ranked; BeHaB / Yom Kippur Katan / minor customs hidden; two significant events joined with " · "); `hebrewDayMonth()` for the list's divider |
 | `settings.ts` | `localStorage` settings: theme, 12h/24h, candle offset 40/20/18 (first run = the location's default; choosing a city resets it to that city's default), arc placement, `rabbeinuTam` / `chatzotLayla` (both ON by default) |
 | `weather.ts` | Open-Meteo fetch every 30 min when online, `AbortController` timeout, cache scoped to lat/lon (another city's reading is never shown), `setLocation()` refetches; WMO code → colour SVG icon |
 | `wakelock.ts` | Screen Wake Lock with re-acquire on visibility; graceful no-op when unsupported |
-| `ui.ts` | Builds the DOM once, then pure "set if changed" renderers. Layout: header (Hebrew date, Gregorian date, parsha, colour weather icon + temp with the active city under it, gear); announcements strip `#ann` (own row, no height when hidden); left column = live clock (`#clock`, largest text on screen, plain ink), the compact warm-tinted UP NEXT card (`#hero`: badge + Hebrew name on one line, name, accent-coloured time, MGA 72 line, progress bar, countdown, arc with sun glow / moon + stars / filled trail), then the shul card `#shul` (fills the rest); right column = list (16 rows max, no scrolling). Settings sheet = Location column + Display column |
-| `shul.ts` | **Pure.** Shul JSON check (`parseShulFile`), `ShulDayCache.day()` (every minyan of a civil date with overrides applied), `activeList()` (weekday / Shabbat list), `getShulCard()` + `shulRows()`, `getShulOverlay()`, `visibleAnnouncements()`, swipe / step math |
+| `ui.ts` | Builds the DOM once, then pure "set if changed" renderers. Layout: header (Hebrew date, Gregorian date, parsha, colour weather icon + temp with the active city under it, gear); announcements strip `#ann` (own row, no height when hidden); left column = live clock (`#clock`, largest text on screen, plain ink), the compact warm-tinted UP NEXT card (`#hero`: badge + Hebrew name on one line, name, accent-coloured time, MGA 72 line, progress bar, countdown, arc with sun glow / moon + stars / filled trail), then the shul card `#shul` (fills the rest); right column = list (16 lines max, no scrolling; the rows are slots, `data-id` / `data-day` say what each shows now). Settings sheet = Location column + Display column |
+| `shul.ts` | **Pure.** Shul JSON check (`parseShulFile`), `ShulDayCache.day()` (every minyan of a civil date with overrides applied), `activeList()` (weekday / Shabbat list), `getShulCard()` + `shulRows()`, `getShulOverlay()` (today + tomorrow), `lineName()`, `visibleAnnouncements()`, `announcementLine()` (English / Hebrew), swipe / step math |
 | `shul-service.ts` | Loads `shuls/ohel-shmuel.json` once per page load; retries every 15 min and on `online` after a failure |
-| `shul-ui.ts` | Shul card (5 row slots) + expanded card (2 × 20 line slots, 20 announcement slots), created once; steps the announcement type down until it fits |
+| `shul-ui.ts` | Shul card (5 row slots + "Tomorrow" divider) + expanded card (2 days × 2 columns × 18 line slots, 20 announcement slots, EN / עב), created once; steps the announcement type down until it fits |
 | `announcements-ui.ts` | The strip: ‹ › buttons, swipe (Pointer Events, touch fallback), instant content change |
 | `photo-view.ts` | Full-screen shul photo: downloaded on tap, released on close |
 | `dom.ts` | `setText` / `setAttr` / `setHidden` "only if changed" helpers for the shul modules |
@@ -63,7 +63,7 @@ Seeded from `aviwein80/Zmanim1` `main` (`41b3e9a`). The shul card / overlay / up
 | `main.ts` | Bootstrap + one self-aligning 1 s `setTimeout` loop; full refresh only on minute/zman boundaries or when the clock jumps backwards |
 | `polyfills.ts` | Must stay the first import of `main.ts` |
 | `sw/sw-template.js` | Service worker template; `vite.config.ts` injects the precache list (every `dist/` file, incl. `shuls/*.json`) + content hash at build, so a new shul JSON = a new SW = a new cache |
-| `scripts/lib/ohel-shmuel.mjs` | **Pure** updater logic (types in `.d.mts`): change detection, Gemini prompt / schema / answer, normalising, ids, validator, stable formatting |
+| `scripts/lib/ohel-shmuel.mjs` | **Pure** updater logic (types in `.d.mts`): change detection, Gemini prompt / schema / answer, normalising, ids, English check (`sameTimes`), validator, stable formatting |
 | `scripts/lib/screen-fingerprint.mjs` | **Pure.** "Did the screen change, apart from its clock?" |
 | `scripts/update-ohel-shmuel.mjs` | The updater itself (see "Automatic update") |
 
@@ -85,6 +85,12 @@ down to Rabbeinu Tam, then Chatzot HaLayla, then rolls to tomorrow's Alot. Chatz
 midnight (Israel summer ≈ 00:41): until it passes, `getBoardState()` keeps showing the previous day's list.
 All times are computed and displayed in the selected location's timezone regardless of the device timezone.
 
+**The list rolls into tomorrow** (`getRollingList`): today's *upcoming* zmanim (passed ones are not shown), a divider line
+"TOMORROW · Thu, 24 Dec … י״ד טבת", then tomorrow's first zmanim from tomorrow's own `computeDay` (so its candle lighting on
+Thursday, none for Shabbat). Always 16 lines or fewer, the divider counts as one; no divider when nothing of tomorrow fits (before
+dawn). The first line is always the UP NEXT zman. A Chatzot HaLayla after midnight stays with its own day, above, without a
+"Tomorrow". The hero's "Tomorrow" pill and the enlarged card's badge + date come from the same day.
+
 ## Shul times (Ohel Shmuel)
 The shul publishes only a **picture** of its lobby screen (`sourceUrl`, 1920×1080 JPEG). `public/shuls/ohel-shmuel.json`
 is generated from it by the updater (never hand-edit; `extractedBy` = the model). The server uploads a new screenshot
@@ -93,8 +99,9 @@ every two hours at about :33 past the even hour (Israel winter time); its runnin
 **JSON** (`schemaVersion` 1): `source` `{ etag, lastModified, sha256, screen, panel, panelSince,
 clockOnScreen }`, `updatedAt`, `location`;
 `weekday[]` `{ id, role, time "HH:MM", he, room?, note?, days }`; `shabbat` `{ parsha, header, candleLighting, tzeit,
-entries[], notes[] }`; `announcements[]` `{ id, kind, he, time?, room?, effectiveDate? }`; `overrides[]` `{ target, status, newTime?, note,
-effectiveDate }`.
+entries[], notes[] }`; `announcements[]` `{ id, kind, he, en?, time?, room?, roomEn?, effectiveDate? }`; `overrides[]` `{ target, status,
+newTime?, note, en?, effectiveDate }`.
+- `he` = the shul's words, `en` = Gemini's English. `en` / `roomEn` are missing when there is no translation that can be trusted.
 - `role`: `shacharit | mincha | minchaGedola | maariv | erevMincha | other`; `room` = place as printed (בסוכה),
   `note` = nusach / label (אשכנז, חב״ד). Times are wall clock in `Asia/Jerusalem`.
 - `id` = list + role + time (`wd-shacharit-0645`, `sh-erev-mincha-1630`; `-2` for a second minyan at the same minute),
@@ -106,7 +113,7 @@ take place). Shabbat = the Shabbat list only: on Motzei Shabbat the shul holds o
 the weekday list's late ones (confirmed by Avi), so after its last line the card goes straight to Sunday morning.
 **Which list** (`activeList`): Shabbat from Friday candle lighting until the last Shabbat line has passed (a minyan
 "passes" at its start time, like a zman), else weekday. The card itself always shows the *next* 4 minyanim (5 without the
-strip), rolling into the following days with "Tomorrow" / "Shabbat" tags. Context label: Weekday / Friday /
+strip); when fewer are left today, tomorrow's first ones (by tomorrow's own rules) follow under a "TOMORROW · Fri, 25 Dec" divider. Context label: Weekday / Friday /
 Erev Shabbat / Shabbat · parsha / Motzei Shabbat.
 The switch uses the shul's printed candle lighting, which can differ by a few minutes from the board's own
 (sunset − 40) in the zmanim list. Both are shown as they are.
@@ -126,40 +133,54 @@ screen). Several days = one override per day; the announcement carries the last 
   picture. A notice that names no day counts for each new day it stays up.
 - When the picture is older than today the regular lists stay and the card says "Shul times from <date>".
 
+**English and Hebrew**: the strip and the expanded card show `en`, left to right, with the time in the board's 12h / 24h format and
+`roomEn`; an announcement without `en` shows its Hebrew, right to left. `EN | עב` in the expanded card switches its announcements to
+the shul's Hebrew; it goes back to English when the card is opened again. Minyan lines, rooms and Shabbat notes stay Hebrew.
+
 **Announcements strip** (`#ann`): under the header, full width. It costs one 45 px row there; the same row at the bottom of
 the left column would cost the same height but only half the width for a line of Hebrew. Order: `alert` (red, "!"), `shiur`,
 `notice`, `mazalTov`, picture order within a kind. ‹ › ≥ 44 px, swipe left = next, wraps. No timer: the only thing that
 moves by itself is the return to an active alert, on a minute refresh, 2 min after someone browsed away from it.
 One line with "…"; full text in the expanded card. `hidden` when empty, and the card gets a fifth row.
 
-**Expanded card**: today's whole list (tomorrow's once nothing is left, so Sunday's on Motzei Shabbat), rooms,
-day rules, marks, all announcements, "Updated <lastModified>". Closes after 18 s, ✕, Escape, tap outside.
+**Expanded card**: the whole of Today and the whole of Tomorrow side by side, always both (Friday + Shabbat, Shabbat + Sunday, …),
+each Shacharit | Mincha + Maariv; what passed today is dimmed. Candle lighting on Friday's title, tzeit on Shabbat's. A line = room,
+time, and only what its name adds (`lineName`: "נץ הנראה", "גדולה", nusach; not "מניין שלישי"); no AM / PM under a prayer's heading.
+Canceled: struck + בוטל; moved: old time struck, new one on red. "Next: Mincha 4:25 PM · in 2h 5m" on top, all announcements on
+the right, "Updated <lastModified>" below. Closes after 18 s (EN / עב starts them again), ✕, Escape, tap outside.
 It never scrolls; only an extreme announcement list (far beyond a real day) scrolls inside its own column.
 **View shul photo**: live `0.jpg`, revalidated with the server, over the whole screen, ✕ or 30 s. Offline: the browser's
 cached copy ("Saved copy"), else "Photo needs internet". Never precached (~290 KB, changes often).
 
 **How new times reach the wall**: commit → Pages deploy → the board looks for a new `sw.js` every 30 min → reloads itself.
-So about half an hour after the Action, untouched, at any time of day (not only at the 03:00 reload).
+So about half an hour after the Action at most, untouched, at any time of day (not only at the 03:00 reload).
 
 ## Automatic update
-`.github/workflows/update-ohel-shmuel.yml`: `cron: '40 */2 * * *'` (UTC) + manual dispatch, a few minutes after each upload.
-Israel **winter** (UTC+2): 00:40, 02:40 … 22:40. Israel **summer** (UTC+3): 01:40, 03:40 … 23:40. To change the times edit only
-that line. GitHub starts scheduled runs late and drops some (first night: 2 of 7 ran, up to 1½ h late); a dropped run is made up by the next.
-1. `HEAD` the picture; same `ETag` + `Last-Modified` as `source` → stop. (No usable HEAD → conditional GET.)
+`.github/workflows/update-ohel-shmuel.yml`: `cron: '*/30 * * * *'` (UTC, so the same all year) + manual dispatch with a **force**
+box (`--force`: read, translate and publish the picture even if it did not change). To change the times edit only that line. GitHub
+starts scheduled runs late and drops some (first night: 2 of 7 ran, up to 1½ h late); a dropped run is made up by the next.
+1. `HEAD` the picture; same `ETag` + `Last-Modified` as the last upload looked at → stop. (No usable HEAD → conditional GET.) That is
+   the published `source`, or a later upload that had nothing new: `--seen` keeps it in the **Actions cache**
+   (`.cache/ohel-shmuel-seen.json`), else every run until the next upload would ask Gemini about it again. It counts only next to
+   the publication it was compared with. A *failed* reading is not remembered: it is tried again half an hour later.
 2. Download; same `sha256`, or same **screen** on the same Israel day → stop. `scripts/lib/screen-fingerprint.mjs` decodes the JPEG
    (`jpeg-js`, pure JS, dev dependency) and hashes the pixels without the parts that move by themselves: clock, date, the
    scrolling names, the "זמני היום" box. Everything else counts, also what we do not read. The red "next minyan" line in the
    weekday list moves during the day, so by day most uploads still cost one Gemini call (≤ 12 a day, free tier).
    A new day is always read again, because "today" then means another day.
-3. Gemini Vision (`generateContent`, `responseMimeType` JSON + `responseSchema`, plain `fetch`), key in a header.
+3. Gemini Vision reads **and translates** (`generateContent`, `responseMimeType` JSON + `responseSchema`, plain `fetch`), key in a header.
    Google marks `responseSchema` as deprecated in favour of `generationConfig.responseFormat.text`; it still works, and
    `buildGeminiRequest()` is the one place to change if it stops. 120 s per try, 4 tries (an overloaded Gemini hangs).
+   The rules for the English (shul words, names, rooms, no "today" / "tomorrow" because the board prints the date) are in
+   `buildPrompt()`. `cleanEnglish()` drops a translation that is missing, has Hebrew letters in it, or names **other times than the
+   Hebrew** (`sameTimes`): that never fails a run, the board shows the Hebrew. If it was published in English before (same Hebrew,
+   same day) that English stays (`keepTranslations`).
 4. Strict validation (`validateFile`): shape, allowed values, plausible time per role, sections in order, ≥ 8 weekday
    Shacharit, ≥ 5 weekday Maariv, ≥ 3 Shabbat Shacharit, candle lighting + tzeit, unique ids, overrides point at real
    lines, `changed` has `newTime`, dates are real and near the picture's day, text lengths, no list below two thirds of the published one, and no more lines than the
    expanded card has room for.
 5. Valid → write, `npm test && npm run build`, commit `public/shuls/` as github-actions[bot], dispatch `deploy.yml` (a push
-   with `GITHUB_TOKEN` starts no workflow). Same content (punctuation aside) for the same day → not published: every
+   with `GITHUB_TOKEN` starts no workflow). Same content (punctuation and the wording of the English aside) for the same day → not published: every
    publication reloads the board. The first reading of each day is published for its date.
    Anything else → **nothing written**, exit 1 with the reasons, GitHub emails the owner, last good times stay live.
 - **Secret** `GEMINI_API_KEY` (Settings → Secrets and variables → Actions). Missing → "GEMINI_API_KEY not set — skipped",
@@ -168,7 +189,7 @@ that line. GitHub starts scheduled runs late and drops some (first night: 2 of 7
 - If the shul really shortens a list by more than a third, or prints a Yom Tov screen in another layout, runs fail until
   someone looks: update the JSON (from the picture) or the limits by hand.
 - GitHub **disables scheduled workflows after 60 days** without repo activity in a public repo: re-enable under Actions.
-- Options: `--check`, `--force`, `--image <file>`, `--from-json <file>`, `--out <file>` (see the script's header).
+- Options: `--check`, `--force`, `--seen <file>`, `--image <file>`, `--from-json <file>`, `--out <file>` (see the script's header).
 
 ## Runtime behaviour worth knowing
 - `?at=<ISO with offset>` simulates another moment (clock keeps running), e.g. `?at=2026-12-18T15:50:00%2B02:00`.
@@ -196,18 +217,21 @@ npm ci
 npm run typecheck
 npm test                 # Vitest: zmanim (pinned to Bet Shemesh = MyZmanim values) + French Hill, night zmanim, worldwide
                          # presets, location / storage keys / weather scoping, lookup, sky, settings, header calendar, arc;
-                         # shul.test.ts: day rules, weekday ↔ Shabbat switch, overrides, stale picture, announcement order;
-                         # ohel-shmuel-updater.test.ts: headers / hash, validator, Gemini answer, and the whole script
+                         # rolling-list.test.ts: today → tomorrow at every time of day, Friday, Shabbat, Yom Tov, midnight;
+                         # shul.test.ts: day rules, weekday ↔ Shabbat switch, tomorrow on both cards, overrides, stale
+                         # picture, announcement order, English / Hebrew;
+                         # ohel-shmuel-updater.test.ts: headers / hash, validator, Gemini answer, English, and the whole script
                          # end to end with a mocked network (key never logged, nothing written on failure)
 npm run build            # tsc --noEmit + vite build — must be zero errors
 npm run verify:browser   # Playwright (global install), ~1 min, parts side by side (one: VERIFY_ONLY=800x480:shul).
                          # Starts `vite preview` itself. 800x480, 1024x600, 1280x800:
                          #  :board = everything from the base board: overflow in auto-12h / light-12h / dark-24h, clock ≥ 1.4×
                          #    UP NEXT, countdown format, 7 s overlay, network drop + offline restart (incl. shul times),
-                         #    16 rows, night zmanim, 5 sky phases, New York, search, geolocation, zero animations
+                         #    16 rows, list → tomorrow (afternoon, Thu, Fri, Motzei Shabbat, live midnight), night zmanim, 5 sky phases, New York, search, geolocation, zero animations
                          #  :shul = fixture JSON: weekday / Friday / Shabbat / Motzei Shabbat (live switches), canceled + changed,
                          #    an evening notice about tomorrow crossing midnight (live),
-                         #    strip buttons + touch swipe + hidden when empty, expanded card fits + 18 s, longest allowed lists,
+                         #    "Tomorrow" dividers, strip in English / Hebrew fallback + buttons + touch swipe + hidden when empty,
+                         #    expanded card (every pair of days, EN / עב, fits, 18 s), longest allowed lists,
                          #    photo live / cached / offline / 30 s, missing + broken JSON
                          #  update = a second deploy reaches a running board; other boards' caches untouched
 ```

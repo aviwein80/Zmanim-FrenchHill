@@ -62,12 +62,12 @@
     ]
   },
   "announcements": [
-    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב, הדף היומי", "time": "09:30", "room": "במקלט" },
-    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "time": "09:30", "room": "בסוכה" },
-    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "time": "21:00", "room": "בהיכל" },
-    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים, בימי ראשון", "time": "21:30", "room": "בהיכל" },
-    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו" },
-    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו" }
+    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב, הדף היומי", "en": "Daf Yomi with the Rav", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
+    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Rav Uriel Schlanger, Masechet Bava Batra", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
+    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Rav Uriel Schlanger, Masechet Pesachim", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים, בימי ראשון", "en": "Rav Uriel Schlanger, Masechet Pesachim (Sundays)", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on their daughter's engagement" },
+    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב וברכות למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
   ],
   "overrides": []
 }

@@ -4,7 +4,7 @@
 
 /** How long the tap-to-enlarge card stays up. */
 export const OVERLAY_MS = 7_000;
-/** How long the expanded shul card (today's full schedule + announcements) stays up. */
+/** How long the expanded shul card (today and tomorrow + announcements) stays up. */
 export const SHUL_OVERLAY_MS = 18_000;
 /** How long the full-screen shul photo stays up. */
 export const PHOTO_MS = 30_000;

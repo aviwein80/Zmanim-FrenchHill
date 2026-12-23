@@ -60,7 +60,7 @@
         <button class="ann-btn" id="ann-prev" type="button" aria-label="Previous announcement">‹</button>
         <div class="ann-body" id="ann-body">
           <span class="ann-mark" id="ann-mark" aria-label="Important" hidden>!</span>
-          <span class="ann-text" id="ann-text" dir="rtl" lang="he"></span>
+          <span class="ann-text" id="ann-text"></span>
           <span class="ann-when" id="ann-when"></span>
         </div>
         <span class="ann-pos" id="ann-pos"></span>
@@ -133,7 +133,7 @@
               </svg>
             </div>
           </section>
-          <!-- Ohel Shmuel davening times (tap = today's full schedule, announcements, shul photo). -->
+          <!-- Ohel Shmuel davening times (tap = today's and tomorrow's full schedule, announcements, shul photo). -->
           <section class="shul" id="shul" data-state="msg" role="button" tabindex="0" aria-label="Ohel Shmuel davening times">
             <div class="shul-head">
               <span class="shul-name">Ohel Shmuel</span><span class="shul-he" dir="rtl" lang="he">אהל שמואל</span>
@@ -141,18 +141,20 @@
               <span class="shul-ctx" id="shul-ctx"></span><span class="shul-next" id="shul-next"></span>
             </div>
             <div class="shul-stale" id="shul-stale" hidden></div>
-            <ol class="shul-items" id="shul-items"></ol>
+            <ol class="shul-items" id="shul-items">
+              <li class="day-line" id="shul-day-line" hidden><span class="day-name">Tomorrow</span><span class="day-date" id="shul-day-date"></span></li>
+            </ol>
             <div class="shul-msg"><span class="shul-msg-title" id="shul-msg-title">Loading shul times…</span><span class="shul-msg-sub" id="shul-msg-sub"></span></div>
           </section>
         </div>
 
-        <ol class="list" id="list" aria-label="Today's zmanim"></ol>
+        <ol class="list" id="list" aria-label="Upcoming zmanim"></ol>
       </main>
     </div>
 
     <div class="overlay" id="overlay" hidden>
       <div class="card" role="dialog" aria-live="polite">
-        <div class="ov-day" id="ov-day"></div>
+        <div class="ov-when"><span class="ov-day" id="ov-day"></span><span class="ov-date" id="ov-date"></span></div>
         <div class="ov-name"><span id="ov-name"></span> <span class="ov-q" id="ov-q"></span></div>
         <div class="ov-he" id="ov-he" dir="rtl" lang="he"></div>
         <div class="ov-time" id="ov-time"><span class="t-main"></span><span class="t-suf"></span></div>
@@ -162,21 +164,32 @@
       </div>
     </div>
 
-    <!-- Tap the shul card: today's full schedule + all announcements; closes itself after ~18 s. -->
+    <!-- Tap the shul card: today and tomorrow side by side + all announcements; closes itself after ~18 s. -->
     <div class="overlay shul-ov" id="shul-overlay" hidden>
       <div class="card sov-card" role="dialog" aria-label="Ohel Shmuel davening times">
         <div class="sov-head">
           <span class="sov-name">Ohel Shmuel</span><span class="sov-he" dir="rtl" lang="he">אהל שמואל</span>
-          <span class="sov-day" id="sov-day"></span>
+          <span class="sov-next" id="sov-next"></span>
           <button class="btn sov-photo" id="sov-photo" type="button">View shul photo</button>
           <button class="x-btn" id="sov-close" type="button" aria-label="Close">✕</button>
         </div>
         <div class="sov-cols" id="sov-cols">
-          <ol class="sov-list"></ol>
-          <ol class="sov-list"></ol>
+          <section class="sov-dayview">
+            <h3 class="day-line"><span class="day-name"></span><span class="day-date"></span><span class="day-extra"></span></h3>
+            <div class="sov-lists"><ol class="sov-list"></ol><ol class="sov-list"></ol></div>
+            <p class="sov-notes" dir="rtl" lang="he"></p>
+          </section>
+          <section class="sov-dayview" data-day="tomorrow">
+            <h3 class="day-line"><span class="day-name"></span><span class="day-date"></span><span class="day-extra"></span></h3>
+            <div class="sov-lists"><ol class="sov-list"></ol><ol class="sov-list"></ol></div>
+            <p class="sov-notes" dir="rtl" lang="he"></p>
+          </section>
           <section class="sov-ann" id="sov-ann">
-            <h3 class="sov-h"><span>Announcements</span><span dir="rtl" lang="he">הודעות</span></h3>
-            <ol class="sov-ann-list" id="sov-ann-list" dir="rtl" lang="he"></ol>
+            <div class="sov-h">
+              <h3>Announcements</h3>
+              <button class="lang" id="sov-lang" type="button" data-lang="en" aria-label="Announcements in English or Hebrew"><span>EN</span><span lang="he">עב</span></button>
+            </div>
+            <ol class="sov-ann-list" id="sov-ann-list"></ol>
           </section>
         </div>
         <div class="sov-foot" id="sov-foot"></div>

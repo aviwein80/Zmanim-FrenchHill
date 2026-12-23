@@ -193,6 +193,7 @@ describe('English next to the Hebrew', () => {
     expect(Object.keys(announcements.items.properties).sort()).toEqual([...order].sort());
     const prompt = buildPrompt({ pictureDate: '2026-12-23', panelSince: '2026-12-23' });
     for (const word of ['Shacharit', 'Mincha', 'Maariv', 'Mazal Tov', 'Kiddush', 'Shiur', 'Beit Midrash', 'Heichal', 'Sukkah']) expect(prompt).toContain(word);
+    expect(prompt).toContain('word for word what is printed');
   });
 
   it('a translation must name the same times as the Hebrew', () => {

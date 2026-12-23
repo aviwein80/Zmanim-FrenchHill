@@ -219,10 +219,10 @@ The screen has three parts to read:
    - header: the full header line. parsha: only the parsha name. candleLighting: כניסת השבת. tzeit: צאת השבת.
    - entries, top to bottom: the "תפילת מנחה" printed under candle lighting = "erevMincha"; שחרית lines = "shacharit"; "מנחה גדולה" = "minchaGedola"; other מנחה lines = "mincha"; ערבית lines = "maariv"; any other timed activity (e.g. אבות ובנים) = "other".
    - Labels such as אשכנז, חב״ד, חסידי go in note, places such as בסוכה, במקלט, בהיכל go in room. If a line has both, fill both.
-   - notes: the remaining lines (e.g. the סוף זמן ק״ש line, "שעה לאחר צאת השבת"), without emoji and exclamation marks. Two hearts after "נא שימו" stand for the word "לב": write "נא שימו לב".
+   - notes: the remaining lines (e.g. the סוף זמן ק״ש line, "שעה לאחר צאת השבת"), without emoji and exclamation marks. Two hearts after "נא שימו" stand for the word "לב", in that place: "נא שימו לב סוף זמן ק״ש גר״א: …".
 
 3. MIDDLE panel, "הודעות" (announcements). Read every line; this part matters most.
-   - One announcement per item, in the printed order. Each he must make sense on its own: if a line continues the one above (e.g. "ובימי ראשון"), repeat the name and subject; under a heading such as "מזל טוב וברכות" start each item with "מזל טוב".
+   - One announcement per item, in the printed order. Each he must make sense on its own: if a line continues the one above (e.g. "ובימי ראשון"), repeat the name and subject; under a heading such as "מזל טוב וברכות" start each item with "מזל טוב". Otherwise he is word for word what is printed, with the honorifics after a name (הי״ו, ני״ו, תחי׳); the rules for the English below never change he.
    - kind: "alert" for anything that cancels, moves or changes a prayer time, or announces Rosh Chodesh, a fast day or a chag; "shiur" for classes; "mazalTov" for congratulations; "notice" for the rest.
    - effectiveDate (YYYY-MM-DD): the day the announcement is about; if it covers several days, the last one. Always give it for an alert. For the other kinds give it only when the text names one particular day (a date, היום, מחר, a coming event). Leave it empty for regular shiurim (also "בימי ראשון" and everything under the heading "לשעורי - היום"), for mazal tov and for general notices.
    - Empty panel = empty array.
@@ -235,11 +235,11 @@ overrides: for every announcement that cancels or moves a minyan, add one item p
 English: the board shows the announcements in English to people who may not read Hebrew, so en must say exactly what he says: nothing added, nothing left out, no time or name changed.
    - Natural and concise, as an English-speaking shul would write it, on one line, if possible under 80 characters. No Hebrew letters.
    - Keep the usual shul words: Shacharit, Mincha, Mincha Gedola, Maariv, Shabbat, Motzei Shabbat, Rosh Chodesh, Yom Tov, minyan, Mazal Tov, Kiddush, Shiur, Daf Yomi, Masechet (then the tractate, e.g. Masechet Pesachim), Beit Midrash, Heichal, Sukkah, Gabbai. הרב before a name = "Rav". המרא דאתרא הרב, מורינו הרב = "the Rav" when no name follows, else "Rav" and the name.
-   - Names in their usual English spelling, the same person always the same way. ר׳ = "R'". Leave out honorific abbreviations after a name (הי״ו, ני״ו, תחי׳, שליט״א).
+   - Names in their usual English spelling, the same person always the same way. ר׳ = "R'". Leave the honorifics after a name (הי״ו, ני״ו, תחי׳, שליט״א) out of en only.
    - Times inside the text as "6:45 AM", "4:40 PM". The time and place given in their own fields are not repeated in en, just as in he.
    - The board prints the date of effectiveDate next to the text. So with an effectiveDate leave out "today", "tomorrow" and that day's name. Never write "today" or "tomorrow" in en: the text is still up after midnight. If several days are meant, name them (e.g. "Wednesday and Thursday").
    - roomEn: בהיכל = "Heichal", בסוכה = "Sukkah", במקלט = "Miklat", במבואה = "Lobby", בקומה ב׳ = "2nd floor", בבית המדרש = "Beit Midrash".
-   Examples: "מחר אין מניין שחרית בשעה 06:45" = "No 6:45 AM Shacharit"; "מזל טוב למשפחת ר׳ משה כהן, להולדת הבת תחי׳" = "Mazal Tov to R' Moshe Cohen and family on the birth of their daughter".
+   Examples: "מחר אין מניין שחרית בשעה 06:45" = "No 6:45 AM Shacharit"; "מזל טוב למשפחת ר׳ משה כהן, להולדת הבת הי״ו" = "Mazal Tov to R' Moshe Cohen and family on the birth of their daughter".
 
 clockOnScreen: the clock at the top of the screen.
 

@@ -5,8 +5,8 @@
   "hebrewName": "אהל שמואל",
   "city": "French Hill, Jerusalem",
   "sourceUrl": "https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg",
-  "source": { "etag": "\"e8f4f8bc992dd1:0\"", "lastModified": "2026-12-23T10:33:27Z", "sha256": "ee37f2b8443eee5ab89140b4df527d46a8cda957a17587af4e622a9d777280e6", "screen": "6bd2e91e5179b1549ee6cab177de68e77401f8e264f5fa522c246a2e534a0d29", "panel": "1326a031abd75edde11bd3a74eda9bc9f2da2e6ea629acd3ba91446115aa6630", "panelSince": "2026-12-23", "clockOnScreen": "12:33:24" },
-  "updatedAt": "2026-12-23T11:58:34Z",
+  "source": { "etag": "\"bc844cfd992dd1:0\"", "lastModified": "2026-12-23T12:33:26Z", "sha256": "c5a898e50ce0b7617aee65bd31e3b02137b11777d6d1b89ac3e9ebbb18a3e7a5", "screen": "85a9e534f1c51a6c04e2302663d683af7ff0dc5854dacd1fde33607eff8cbf23", "panel": "1326a031abd75edde11bd3a74eda9bc9f2da2e6ea629acd3ba91446115aa6630", "panelSince": "2026-12-23", "clockOnScreen": "14:33:24" },
+  "updatedAt": "2026-12-23T12:48:28Z",
   "extractedBy": "gemini-3.8-flash",
   "location": { "lat": 31.805, "lon": 35.24, "tzid": "Asia/Jerusalem", "il": true },
   "weekday": [
@@ -57,17 +57,17 @@
       { "id": "sh-other-1821", "role": "other", "time": "18:21", "he": "אבות ובנים" }
     ],
     "notes": [
-      "נא שימו לב סוף זמן ק״ש גר״א: 09:08",
+      "סוף זמן ק״ש גר״א: 09:08 נא שימו לב",
       "שעה לאחר צאת השבת"
     ]
   },
   "announcements": [
-    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב. הדף היומי", "time": "09:30", "room": "במקלט" },
-    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "time": "09:30", "room": "בסוכה" },
-    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "time": "21:00", "room": "בהיכל" },
-    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים ובימי ראשון", "time": "21:30", "room": "בהיכל" },
-    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת תחי׳" },
-    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו" }
+    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב. הדף היומי", "en": "Daf Yomi with the Rav", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
+    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Masechet Bava Batra with Rav Uriel Schlanger", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
+    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Masechet Pesachim with Rav Uriel Schlanger", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים ובימי ראשון", "en": "Masechet Pesachim with Rav Uriel Schlanger on Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" },
+    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ גבריאל רוזן, להולדת הבן", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
   ],
   "overrides": []
 }

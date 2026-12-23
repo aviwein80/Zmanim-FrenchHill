@@ -4,12 +4,12 @@ import {
   formatStamp,
   nextMinyanText,
   shulRows,
-  type Announcement,
   type OvLine,
   type ShulCardView,
   type ShulFile,
   type ShulItem,
   type ShulOverlayView,
+  type VisibleAnnouncement,
 } from './shul';
 import { formatCountdownMinutes, formatTimeIn, getBoardTimeZone, type TimeFormat } from './time';
 
@@ -87,7 +87,7 @@ export class ShulUI {
   private readonly ovAnnList = byId('sov-ann-list');
   private readonly ovLists: HTMLElement[];
   private readonly ovRows: OvRow[][];
-  private readonly ovAnnRows: { li: HTMLElement; text: HTMLElement }[];
+  private readonly ovAnnRows: { li: HTMLElement; when: HTMLElement; text: HTMLElement }[];
 
   constructor() {
     this.rows = buildRows(
@@ -129,7 +129,11 @@ export class ShulUI {
         }),
       ),
     );
-    this.ovAnnRows = buildRows(this.ovAnnList, OV_ANNOUNCEMENTS, '<span class="sov-ann-text"></span>', (li) => ({ li, text: part(li, '.sov-ann-text') }));
+    this.ovAnnRows = buildRows(this.ovAnnList, OV_ANNOUNCEMENTS, '<span class="ann-when" dir="ltr" lang="en"></span><span class="sov-ann-text"></span>', (li) => ({
+      li,
+      when: part(li, '.ann-when'),
+      text: part(li, '.sov-ann-text'),
+    }));
   }
 
   get overlayOpen(): boolean {
@@ -172,7 +176,7 @@ export class ShulUI {
     });
   }
 
-  openOverlay(file: ShulFile, view: ShulOverlayView, announcements: readonly Announcement[], now: number, fmt: TimeFormat): void {
+  openOverlay(file: ShulFile, view: ShulOverlayView, announcements: readonly VisibleAnnouncement[], now: number, fmt: TimeFormat): void {
     setHidden(this.overlay, false);
     this.renderOverlay(file, view, announcements, now, fmt);
   }
@@ -182,7 +186,7 @@ export class ShulUI {
   }
 
   /** Fill the open overlay (also each minute while it is open: countdown, next highlight). */
-  renderOverlay(file: ShulFile, view: ShulOverlayView, announcements: readonly Announcement[], now: number, fmt: TimeFormat): void {
+  renderOverlay(file: ShulFile, view: ShulOverlayView, announcements: readonly VisibleAnnouncement[], now: number, fmt: TimeFormat): void {
     const clock = (t: number): string => {
       const f = formatTimeIn(t, fmt, file.tzid);
       return f.suffix ? `${f.main} ${f.suffix}` : f.main;
@@ -206,6 +210,7 @@ export class ShulUI {
       const a = announcements[i];
       setHidden(r.li, !a);
       if (!a) return;
+      setText(r.when, a.when);
       setText(r.text, announcementText(a));
       setAttr(r.li, 'data-kind', a.kind);
     });
@@ -232,7 +237,7 @@ export class ShulUI {
     if (line.kind !== 'item') {
       setText(r.he, line.he);
       setText(r.room, '');
-      setText(r.day, line.kind === 'head' ? [line.en, line.day].filter(Boolean).join(' · ') : '');
+      setText(r.day, line.kind === 'head' ? line.en : '');
       for (const el of [r.flag, r.cd, r.old, r.main, r.suf]) setText(el, '');
       return;
     }

@@ -392,6 +392,26 @@ body {
   font-size: 1.05rem;
 }
 
+/* The day a dated notice is for. */
+.ann-when {
+  flex: none;
+  padding: 0.12rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 99px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.ann-body .ann-when {
+  margin-right: 0.7rem;
+}
+
+.ann-when:empty {
+  display: none;
+}
+
 .ann-pos {
   flex: none;
   align-self: center;
@@ -1457,6 +1477,17 @@ body {
 
 .sov-ann-list > li[data-kind='notice'] {
   border-color: var(--muted);
+}
+
+.sov-ann-list .ann-when {
+  display: inline-block;
+  margin: 0 0 0.15em 0.4em;
+  padding: 0 0.4em;
+  font-size: 0.78em;
+}
+
+.sov-ann-list .ann-when:empty {
+  display: none;
 }
 
 /* Stepped down by shul-ui.ts until the list fits; only an extreme list ever scrolls. */

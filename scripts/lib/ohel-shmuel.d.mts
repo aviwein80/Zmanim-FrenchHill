@@ -12,18 +12,31 @@ export interface PictureSource {
   etag: string;
   lastModified: string;
   sha256: string;
+  /** Fingerprint of everything that does not move by itself (screen-fingerprint.mjs) */
+  screen?: string;
+  /** Fingerprint of the announcements panel, and the Israel date it was first seen */
+  panel?: string;
+  panelSince?: string;
   clockOnScreen?: string;
+}
+
+export interface Days {
+  pictureDate: string;
+  panelSince: string;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- untrusted JSON, checked by validateFile() */
 export function isTime(t: unknown): boolean;
+export function isDate(v: unknown): boolean;
+export function israelDate(when: string | number | Date): string;
+export function addDays(date: string, days: number): string;
 export function headersUnchanged(
   source: Partial<PictureSource> | null | undefined,
   headers: { etag?: string | null; lastModified?: string | null },
 ): boolean;
 export function hashUnchanged(source: Partial<PictureSource> | null | undefined, sha256: string): boolean;
-export function buildPrompt(pictureDay: string): string;
-export function buildGeminiRequest(imageBase64: string, pictureDay: string, ultra?: boolean): any;
+export function buildPrompt(days: Days): string;
+export function buildGeminiRequest(imageBase64: string, days: Days, ultra?: boolean): any;
 export function parseGeminiResponse(res: unknown): any;
 export function cleanText(v: unknown): string;
 export function cleanTime(v: unknown): string;
@@ -31,6 +44,7 @@ export function entryId(list: 'weekday' | 'shabbat', role: string, time: string)
 export function buildFile(raw: unknown, meta: { source: PictureSource; now: Date; extractedBy: string }): any;
 export function validateFile(file: unknown, prev?: unknown): string[];
 export function sameContent(a: unknown, b: unknown): boolean;
-export function sameFile(a: unknown, b: unknown): boolean;
+export function sameDay(a: unknown, b: unknown): boolean;
+export function screenUnchanged(source: unknown, seen: { lastModified: string; screen: string }): boolean;
+export function nothingNew(prev: unknown, file: unknown): boolean;
 export function formatFile(file: unknown): string;
-export function israelDay(when: string | number | Date): string;

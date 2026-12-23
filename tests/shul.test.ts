@@ -32,7 +32,7 @@ const load = (patch: (r: ReturnType<typeof raw>) => void = () => undefined): Shu
 const hhmm = (ms: number): string => formatTimeIn(ms, '24h', TZ).main;
 const card = (c: ShulDayCache, iso: string, n = 5) => getShulCard(c, at(iso), n);
 const times = (c: ShulDayCache, iso: string, n = 5): string[] => card(c, iso, n).items.map((it) => hhmm(it.time));
-const lines = (ls: OvLine[]): string[] => ls.map((l) => (l.kind === 'item' ? hhmm(l.item.time) : l.kind === 'head' ? `# ${l.en}${l.day ? ` ${l.day}` : ''}` : 'note'));
+const lines = (ls: OvLine[]): string[] => ls.map((l) => (l.kind === 'item' ? hhmm(l.item.time) : l.kind === 'head' ? `# ${l.en}` : 'note'));
 
 afterEach(() => setBoardTimeZone(TZ));
 
@@ -52,9 +52,10 @@ describe('weekday list: day rules', () => {
     expect(c.day({ y: 2026, m: 12, d: 25 }).at(-1)).toMatchObject({ role: 'erevMincha', list: 'shabbat' });
   });
 
-  it('Shabbat: the Shabbat list, then the weekday list’s late Maariv', () => {
+  it('Shabbat: the Shabbat list only, no weekday late Maariv on Motzei Shabbat', () => {
     expect(day(26)).toEqual(['06:15', '08:15', '09:00', '09:45', '10:00', '12:45', '15:56', '16:06', '17:21', '17:31', '17:41', '17:51',
-      '18:01', '18:11', '18:21', '19:30', '20:45', '21:30', '22:00', '22:30', '23:00']);
+      '18:01', '18:11', '18:21']);
+    expect(c.day({ y: 2026, m: 12, d: 26 }).every((it) => it.list === 'shabbat')).toBe(true);
   });
 
   it('is DST-safe: 06:20 is 06:20 on the wall in summer too', () => {
@@ -112,12 +113,14 @@ describe('card: next minyanim and which schedule', () => {
     const sh = card(c, '2026-12-26T18:20:59+02:00', 2);
     expect(sh).toMatchObject({ list: 'shabbat', context: 'Shabbat · ויחי' });
     expect(shulRows(sh, '12h', TZ)[0].label).toBe('אבות ובנים');
-    const motzei = card(c, '2026-12-26T18:21:00+02:00', 5);
-    expect(motzei).toMatchObject({ list: 'weekday', context: 'Motzei Shabbat' });
-    expect(motzei.items.every((it) => it.role === 'maariv' && it.list === 'weekday')).toBe(true);
-    const late = card(c, '2026-12-26T22:40:00+02:00', 3);
-    expect(late.items.map((it) => hhmm(it.time))).toEqual(['23:00', '06:09', '06:20']);
-    expect(late.tags).toEqual(['', 'Tomorrow', 'Tomorrow']);
+    // The last Maariv (18:11) is followed by the last line, then straight by Sunday morning.
+    expect(times(c, '2026-12-26T18:05:00+02:00', 4)).toEqual(['18:11', '18:21', '06:09', '06:20']);
+    for (const iso of ['2026-12-26T18:21:00+02:00', '2026-12-26T22:40:00+02:00']) {
+      const motzei = card(c, iso, 5);
+      expect(motzei).toMatchObject({ list: 'weekday', context: 'Motzei Shabbat', nextIndex: 0 });
+      expect(motzei.items.map((it) => hhmm(it.time))).toEqual(['06:09', '06:20', '06:45', '07:10', '07:30']);
+      expect(motzei.tags.every((t) => t === 'Tomorrow')).toBe(true);
+    }
   });
 
   it('follows the shul’s clock even when the board shows another city', () => {
@@ -176,8 +179,37 @@ describe('canceled and changed minyanim', () => {
     expect(card(e, '2026-12-22T23:20:00+02:00', 2).items.map((it) => it.status)).toEqual(['ok', 'ok']);
   });
 
+  it('an evening notice about tomorrow survives midnight and ends with its day', () => {
+    const e = load((r) => {
+      r.source.lastModified = '2026-12-22T18:33:28Z';
+      r.overrides = [{ target: 'wd-shacharit-0645', status: 'canceled', effectiveDate: '2026-12-23' }];
+    });
+    const status = (d: number) => e.day({ y: 2026, m: 12, d }).find((it) => it.id === 'wd-shacharit-0645')?.status;
+    expect([22, 23, 24].map(status)).toEqual(['ok', 'canceled', 'ok']);
+    // Tuesday evening: today's own 06:45 is not touched, tomorrow's is already struck through.
+    expect(card(e, '2026-12-22T21:00:00+02:00', 3).alert).toBe(false);
+    const night = card(e, '2026-12-22T23:20:00+02:00', 4);
+    expect(night.items.map((it) => it.status)).toEqual(['ok', 'ok', 'canceled', 'ok']);
+    expect(night.alert).toBe(true);
+    const morning = card(e, '2026-12-23T06:30:00+02:00', 3);
+    expect(morning.items.map((it) => [hhmm(it.time), it.status])).toEqual([['06:45', 'canceled'], ['07:10', 'ok'], ['07:30', 'ok']]);
+    expect(morning.nextIndex).toBe(1);
+    expect(card(e, '2026-12-24T06:30:00+02:00', 3)).toMatchObject({ alert: false, nextIndex: 0 });
+  });
+
+  it('the same line can be changed differently on two days', () => {
+    const e = load((r) => (r.overrides = [
+      { target: 'wd-mincha-1625', status: 'canceled', effectiveDate: '2026-12-22' },
+      { target: 'wd-mincha-1625', status: 'changed', newTime: '16:40', effectiveDate: '2026-12-23' },
+    ]));
+    const status = (d: number) => e.day({ y: 2026, m: 12, d }).find((it) => it.id === 'wd-mincha-1625')?.status;
+    expect([22, 23, 24].map(status)).toEqual(['canceled', 'changed', 'ok']);
+  });
+
   it('a change of a Shabbat line holds through that Shabbat, not the one after', () => {
     const e = load((r) => (r.overrides = [{ target: 'sh-shacharit-0900', status: 'canceled' }]));
+    const dated = load((r) => (r.overrides = [{ target: 'sh-shacharit-0900', status: 'canceled', effectiveDate: '2026-12-26' }]));
+    expect(card(dated, '2026-12-26T08:30:00+02:00').alert).toBe(true);
     const status = (d: number, m = 12) => e.day({ y: m === 12 ? 2026 : 2027, m, d }).find((it) => it.id === 'sh-shacharit-0900')?.status;
     expect(status(26)).toBe('canceled');
     expect(status(2, 1)).toBe('ok');
@@ -201,7 +233,22 @@ describe('announcements', () => {
     expect(ids('2026-12-22T10:00:00+02:00')).toEqual(['x1', 'x2', 's1', 's2', 'n1', 'm1']);
   });
 
-  it('alerts belong to the picture’s own day; the rest stays', () => {
+  it('a dated notice shows from now until its day is over, and says which day', () => {
+    const e = load((r) => {
+      r.announcements = [
+        { id: 'x', kind: 'alert', he: 'מחר אין מניין 06:45', effectiveDate: '2026-12-23' },
+        { id: 'n', kind: 'notice', he: 'שיחה ביום שישי', effectiveDate: '2026-12-25' },
+        { id: 's', kind: 'shiur', he: 'שיעור קבוע' },
+      ];
+    });
+    const seen = (iso: string) => visibleAnnouncements(e, at(iso)).map((a) => [a.id, a.when]);
+    expect(seen('2026-12-22T21:00:00+02:00')).toEqual([['x', 'Tomorrow, 23 Dec'], ['s', ''], ['n', 'Fri, 25 Dec']]);
+    expect(seen('2026-12-23T00:00:00+02:00')).toEqual([['x', 'Today, 23 Dec'], ['s', ''], ['n', 'Fri, 25 Dec']]);
+    expect(seen('2026-12-24T00:00:00+02:00')).toEqual([['s', ''], ['n', 'Tomorrow, 25 Dec']]);
+    expect(seen('2026-12-26T00:00:00+02:00')).toEqual([['s', '']]);
+  });
+
+  it('an alert without a date is for the picture’s own day; the rest stays', () => {
     expect(ids('2026-12-22T23:59:59+02:00')).toHaveLength(6);
     expect(ids('2026-12-23T00:00:00+02:00')).toEqual(['s1', 's2', 'n1', 'm1']);
   });
@@ -213,7 +260,7 @@ describe('announcements', () => {
   });
 
   it('adds time and place once', () => {
-    const t = (a: object) => announcementText({ id: 'a', kind: 'shiur', he: 'שיעור', time: '', room: '', ...a }).replace(/\u00A0/g, ' ');
+    const t = (a: object) => announcementText({ he: 'שיעור', time: '', room: '', ...a }).replace(/\u00A0/g, ' ');
     expect(t({ time: '09:30', room: 'במקלט' })).toBe('שיעור · 09:30 (במקלט)');
     expect(t({ he: 'שיעור ב-09:30 במקלט', time: '09:30', room: 'במקלט' })).toBe('שיעור ב-09:30 במקלט');
     expect(t({})).toBe('שיעור');
@@ -257,10 +304,11 @@ describe('expanded card', () => {
     }
   });
 
-  it('Motzei Shabbat: tonight’s late Maariv, then Sunday', () => {
+  it('Motzei Shabbat: Sunday’s list', () => {
     const v = ov('2026-12-26T20:00:00+02:00');
-    expect(lines(v.cols[1]).slice(0, 4)).toEqual(['# Maariv Tonight', '20:45', '21:30', '22:00']);
-    expect(lines(v.cols[0])[0]).toBe('# Shacharit Tomorrow');
+    expect(v.title).toBe('Tomorrow · Sunday');
+    expect(lines(v.cols[0]).slice(0, 3)).toEqual(['# Shacharit', '06:09', '06:20']);
+    expect(hhmm(v.next!.time)).toBe('06:09');
   });
 });
 

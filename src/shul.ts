@@ -6,10 +6,12 @@
  * announcements, and overrides (a minyan canceled or moved). All times are wall clock in the
  * shul's timezone.
  *
- * Which day: the picture is a "today" screen, for the Israel date of `source.lastModified`.
- *  - Weekday overrides and `alert` announcements count on that date only.
- *  - An override of a Shabbat line counts until the end of that week's Shabbat (the screen is not
- *    updated on Shabbat itself, so a canceled Shabbat minyan must not come back on Shabbat).
+ * Which day: every override and alert carries an `effectiveDate` (Israel), so tonight's notice about
+ * tomorrow morning survives midnight. Without one it is for the picture's own day
+ * (`source.lastModified`).
+ *  - An override of a weekday line counts on that date only.
+ *  - An override of a Shabbat line counts for the whole Shabbat of that week.
+ *  - A dated announcement is shown from the moment it is published until the end of its date.
  */
 import {
   addDays,
@@ -51,6 +53,8 @@ export interface ShulOverride {
   status: 'canceled' | 'changed';
   newTime: string;
   note: string;
+  /** "YYYY-MM-DD"; '' = the picture's own day */
+  effectiveDate: string;
 }
 
 export interface Announcement {
@@ -59,6 +63,8 @@ export interface Announcement {
   he: string;
   time: string;
   room: string;
+  /** "YYYY-MM-DD"; '' = no particular day (an alert: the picture's own day) */
+  effectiveDate: string;
 }
 
 export interface ShulFile {
@@ -86,6 +92,7 @@ export interface ShulFile {
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
+const date = (v: unknown): string => (typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v) ? v : '');
 const time = (v: unknown): string => (typeof v === 'string' && HHMM.test(v) ? v : '');
 const list = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object') : [];
@@ -129,14 +136,14 @@ export function parseShulFile(raw: unknown): ShulFile | null {
     const kind = a.kind as AnnouncementKind;
     const he = str(a.he, 240).trim();
     if (!he || !KIND_ORDER.includes(kind)) continue;
-    announcements.push({ id: str(a.id, 40) || `a${announcements.length + 1}`, kind, he, time: time(a.time), room: str(a.room, 30) });
+    announcements.push({ id: str(a.id, 40) || `a${announcements.length + 1}`, kind, he, time: time(a.time), room: str(a.room, 30), effectiveDate: date(a.effectiveDate) });
   }
   const overrides: ShulOverride[] = [];
   for (const v of list(o.overrides)) {
     const target = str(v.target, 60);
     const newTime = time(v.newTime);
     if (!target || (v.status !== 'canceled' && !(v.status === 'changed' && newTime))) continue;
-    overrides.push({ target, status: v.status as ShulOverride['status'], newTime, note: str(v.note, 160) });
+    overrides.push({ target, status: v.status as ShulOverride['status'], newTime, note: str(v.note, 160), effectiveDate: date(v.effectiveDate) });
   }
   const url = str(o.sourceUrl, 300);
   return {
@@ -186,6 +193,7 @@ export interface ShulItem {
 const FRIDAY = 5;
 const SHABBAT = 6;
 const shabbatOf = (ymd: YMD): string => ymdKey(addDays(ymd, SHABBAT - weekday(ymd)));
+const parseYmd = (key: string): YMD => ({ y: Number(key.slice(0, 4)), m: Number(key.slice(5, 7)), d: Number(key.slice(8, 10)) });
 
 /** The schedule resolved to instants, day by day (small bounded cache). */
 export class ShulDayCache {
@@ -211,7 +219,8 @@ export class ShulDayCache {
    *  - Sunday–Thursday: the weekday list without its Friday-only lines.
    *  - Friday: the weekday list without its Sunday–Thursday lines, up to candle lighting (the
    *    weekday Mincha / Maariv after it do not take place), then Erev Shabbat Mincha.
-   *  - Shabbat: the Shabbat list, then the weekday list's late Maariv minyanim after it.
+   *  - Shabbat: the Shabbat list only. Its Maariv lines are the only ones on Motzei Shabbat: the
+   *    weekday list's late Maariv minyanim do not take place then.
    */
   day(ymd: YMD): ShulItem[] {
     const key = ymdKey(ymd);
@@ -224,10 +233,7 @@ export class ShulDayCache {
       for (const e of entries) items.push(this.resolve(e, from, ymd));
     };
     if (wd === SHABBAT) {
-      const today = shabbat.entries.filter((e) => e.role !== 'erevMincha');
-      const last = today.reduce((m, e) => (e.time > m ? e.time : m), '');
-      add('shabbat', today);
-      add('weekday', wk.filter((e) => e.role === 'maariv' && e.days !== 'fri' && e.time > last));
+      add('shabbat', shabbat.entries.filter((e) => e.role !== 'erevMincha'));
     } else if (wd === FRIDAY) {
       add('weekday', wk.filter((e) => e.days !== 'sun-thu' && e.time < shabbat.candleLighting));
       add('shabbat', shabbat.entries.filter((e) => e.role === 'erevMincha'));
@@ -241,10 +247,11 @@ export class ShulDayCache {
   }
 
   private overrideFor(id: string, from: ShulList, ymd: YMD): ShulOverride | undefined {
-    const pic = this.pictureDay;
-    const applies =
-      from === 'weekday' ? ymdKey(ymd) === ymdKey(pic) : shabbatOf(ymd) === shabbatOf(pic) && ymdKey(ymd) >= ymdKey(pic);
-    return applies ? this.file.overrides.find((o) => o.target === id) : undefined;
+    return this.file.overrides.find((o) => {
+      if (o.target !== id) return false;
+      const day = o.effectiveDate ? parseYmd(o.effectiveDate) : this.pictureDay;
+      return from === 'weekday' ? ymdKey(ymd) === ymdKey(day) : shabbatOf(ymd) === shabbatOf(day);
+    });
   }
 
   private resolve(e: ShulEntry, from: ShulList, ymd: YMD): ShulItem {
@@ -280,9 +287,11 @@ export function activeList(cache: ShulDayCache, now: number): ShulList {
   const today = civilDate(now, cache.file.tzid);
   const wd = weekday(today);
   if (wd === FRIDAY) return now >= cache.at(today, cache.file.shabbat.candleLighting) ? 'shabbat' : 'weekday';
-  if (wd === SHABBAT) return cache.day(today).some((it) => it.list === 'shabbat' && it.time > now) ? 'shabbat' : 'weekday';
+  if (wd === SHABBAT) return cache.day(today).some(upcoming(now)) ? 'shabbat' : 'weekday';
   return 'weekday';
 }
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Shabbat'];
 
 const ROLE_EN: Record<ShulRole, string> = {
   shacharit: 'Shacharit',
@@ -300,7 +309,7 @@ function dayTag(today: YMD, ymd: YMD): string {
   if (ymdKey(ymd) === ymdKey(today)) return '';
   if (weekday(ymd) === SHABBAT) return 'Shabbat';
   if (ymdKey(ymd) === ymdKey(addDays(today, 1))) return 'Tomorrow';
-  return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Shabbat'][weekday(ymd)];
+  return DAY_NAMES[weekday(ymd)];
 }
 
 // ---------------------------------------------------------------------------- card
@@ -392,20 +401,42 @@ export function nextMinyanText(view: ShulCardView, now: number): string {
 
 // ---------------------------------------------------------------------------- announcements
 
+export interface VisibleAnnouncement extends Announcement {
+  /**
+   * The day a dated announcement is for: "Today, 23 Dec", "Tomorrow, 24 Dec", "Fri, 25 Dec"; else ''.
+   * Needed next to the text: "מחר" was written the evening before and may be read after midnight.
+   */
+  when: string;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function whenText(day: YMD, today: YMD): string {
+  const key = ymdKey(day);
+  const name =
+    key === ymdKey(today) ? 'Today' : key === ymdKey(addDays(today, 1)) ? 'Tomorrow' : DAY_NAMES[weekday(day)].slice(0, weekday(day) === SHABBAT ? 7 : 3);
+  return `${name}, ${day.d} ${MONTHS[day.m - 1]}`;
+}
+
 /**
  * What the strip and the expanded card show: alerts first, then shiurim, notices and mazal tov,
- * in the picture's order within each kind. Alerts are for the picture's own day only.
+ * in the picture's order within each kind. Anything with a date goes once that date is over.
  */
-export function visibleAnnouncements(cache: ShulDayCache, now: number): Announcement[] {
-  const isPictureDay = ymdKey(civilDate(now, cache.file.tzid)) === ymdKey(cache.pictureDay);
-  const shown = cache.file.announcements.filter((a) => a.kind !== 'alert' || isPictureDay);
-  const out: Announcement[] = [];
+export function visibleAnnouncements(cache: ShulDayCache, now: number): VisibleAnnouncement[] {
+  const today = civilDate(now, cache.file.tzid);
+  const shown: VisibleAnnouncement[] = [];
+  for (const a of cache.file.announcements) {
+    const day = a.effectiveDate ? parseYmd(a.effectiveDate) : a.kind === 'alert' ? cache.pictureDay : null;
+    if (day && ymdKey(day) < ymdKey(today)) continue;
+    shown.push({ ...a, when: day ? whenText(day, today) : '' });
+  }
+  const out: VisibleAnnouncement[] = [];
   for (const kind of KIND_ORDER) out.push(...shown.filter((a) => a.kind === kind));
   return out;
 }
 
 /** One line of Hebrew: the text plus its time and place, unless the text already says them. */
-export function announcementText(a: Announcement): string {
+export function announcementText(a: Pick<Announcement, 'he' | 'time' | 'room'>): string {
   let s = a.he;
   // No-break spaces: in the wrapped list the time stays with its place.
   if (a.time && !a.he.includes(a.time)) s += `\u00A0· ${a.time}`;
@@ -426,7 +457,7 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
 // ---------------------------------------------------------------------------- expanded card
 
 export type OvLine =
-  | { kind: 'head'; en: string; he: string; day: string }
+  | { kind: 'head'; en: string; he: string }
   | { kind: 'item'; item: ShulItem }
   | { kind: 'note'; he: string };
 
@@ -440,16 +471,14 @@ export interface ShulOverlayView {
   next: ShulItem | null;
 }
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Shabbat'];
-
-function section(en: string, he: string, items: readonly ShulItem[], roles: readonly ShulRole[], day = ''): OvLine[] {
+function section(en: string, he: string, items: readonly ShulItem[], roles: readonly ShulRole[]): OvLine[] {
   const own = items.filter((it) => roles.includes(it.role));
-  return own.length ? [{ kind: 'head', en, he, day }, ...own.map((item): OvLine => ({ kind: 'item', item }))] : [];
+  return own.length ? [{ kind: 'head', en, he }, ...own.map((item): OvLine => ({ kind: 'item', item }))] : [];
 }
 
 /**
  * Today's full schedule: the weekday list (by day rule) or the whole Shabbat list, as on the card.
- * On Motzei Shabbat: tonight's late Maariv + Sunday morning. When nothing is left today: tomorrow.
+ * When nothing is left today (after the last Maariv, and on Motzei Shabbat): tomorrow's.
  */
 export function getShulOverlay(cache: ShulDayCache, now: number): ShulOverlayView {
   const { file } = cache;
@@ -482,27 +511,12 @@ export function getShulOverlay(cache: ShulDayCache, now: number): ShulOverlayVie
     };
   }
 
-  const none = { candles: NaN, tzeit: NaN, next };
-  if (wd === SHABBAT) {
-    const tonight = cache.day(today).filter(upcoming(now));
-    const sunday = cache.day(addDays(today, 1));
-    return {
-      ...none,
-      title: 'Motzei Shabbat',
-      cols: [
-        section('Shacharit', 'שחרית', sunday, ['shacharit'], 'Tomorrow'),
-        [
-          ...section('Maariv', 'ערבית', tonight, ['maariv'], 'Tonight'),
-          ...section('Mincha', 'מנחה', sunday, ['minchaGedola', 'mincha'], 'Tomorrow'),
-        ],
-      ],
-    };
-  }
-
   const ymd = left ? today : addDays(today, 1);
   const items = cache.day(ymd);
   return {
-    ...none,
+    candles: NaN,
+    tzeit: NaN,
+    next,
     title: `${left ? 'Today' : 'Tomorrow'} · ${DAY_NAMES[weekday(ymd)]}`,
     cols: [
       section('Shacharit', 'שחרית', items, ['shacharit']),

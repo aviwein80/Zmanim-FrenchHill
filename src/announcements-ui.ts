@@ -1,6 +1,6 @@
 import { STRIP_ALERT_RETURN_MS } from './config';
 import { byId, setAttr, setHidden, setText } from './dom';
-import { announcementText, stepIndex, swipeStep, type Announcement } from './shul';
+import { announcementText, stepIndex, swipeStep, type VisibleAnnouncement } from './shul';
 
 /**
  * The one-line announcements strip under the header. One announcement at a time; ‹ › or a swipe
@@ -12,11 +12,12 @@ export class AnnouncementStrip {
   private readonly body = byId('ann-body');
   private readonly mark = byId('ann-mark');
   private readonly text = byId('ann-text');
+  private readonly when = byId('ann-when');
   private readonly pos = byId('ann-pos');
   private readonly prev = byId('ann-prev');
   private readonly next = byId('ann-next');
 
-  private items: readonly Announcement[] = [];
+  private items: readonly VisibleAnnouncement[] = [];
   private index = 0;
   private touchedAt = 0;
   private startX = 0;
@@ -55,7 +56,7 @@ export class AnnouncementStrip {
   }
 
   /** Show `items` (already in display order). Keeps the current one while it is still there. */
-  render(items: readonly Announcement[]): void {
+  render(items: readonly VisibleAnnouncement[]): void {
     const current = this.items[this.index]?.id;
     this.items = items;
     const kept = items.findIndex((a) => a.id === current);
@@ -94,6 +95,7 @@ export class AnnouncementStrip {
     setAttr(this.el, 'data-kind', a.kind);
     setHidden(this.mark, !alert);
     setText(this.text, announcementText(a));
+    setText(this.when, a.when);
     setText(this.pos, `${this.index + 1}/${n}`);
   }
 }

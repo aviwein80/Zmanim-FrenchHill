@@ -1,17 +1,20 @@
 name: Update Ohel Shmuel times
 
-# WHEN IT RUNS. GitHub's clock is UTC; Israel is UTC+2 in winter and UTC+3 in summer.
-#   UTC            18:07 20:07 22:07 00:07 02:07 04:07 06:07
-#   Israel winter  20:07 22:07 00:07 02:07 04:07 06:07 08:07
-#   Israel summer  21:07 23:07 01:07 03:07 05:07 07:07 09:07
-# To change the times, edit only the hours in the cron line below (UTC).
+# WHEN IT RUNS. The shul's screen is uploaded every two hours at about :33 past the even hour
+# (Israel winter time: 18:33, 20:33, 22:33, 00:33 …), so this looks at :40.
+# GitHub's clock is UTC; Israel is UTC+2 in winter and UTC+3 in summer:
+#   Israel winter  00:40 02:40 04:40 … 22:40
+#   Israel summer  01:40 03:40 05:40 … 23:40
+# GitHub starts scheduled runs late, and now and then skips one, when it is busy.
+# To change the times, edit only the cron line below (UTC).
 on:
   schedule:
-    - cron: '7 18,20,22,0,2,4,6 * * *'
+    - cron: '40 */2 * * *'
   workflow_dispatch:
 
-# Each run asks the shul's server whether its picture changed (a tiny request). Only a changed
-# picture is read with Gemini Vision, validated, and published. A bad reading fails the run
+# Each run asks the shul's server whether its picture changed (a tiny request). A new upload is
+# compared without its clock; only a changed screen, or a new day, is read with Gemini Vision,
+# validated, and published if it says something new. A bad reading fails the run
 # (GitHub emails the owner) and leaves the last good times live. Without the GEMINI_API_KEY
 # secret the run says so and stops, successfully.
 

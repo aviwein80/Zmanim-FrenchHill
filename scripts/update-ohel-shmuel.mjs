@@ -5,7 +5,7 @@
  *   node scripts/update-ohel-shmuel.mjs            check the picture; if it changed, read it with
  *                                                  Gemini Vision, validate, write the JSON
  *     --check             do everything but never write
- *     --force             skip the "headers / picture unchanged" shortcuts
+ *     --force             skip the "headers / picture / screen unchanged" shortcuts
  *     --image <file>      use a local picture instead of the live one
  *     --from-json <file>  validate a Gemini-style extraction (no download, no API, never writes)
  *     --out <file>        read / write another JSON file instead of the published one (tests)
@@ -30,19 +30,24 @@ import {
   formatFile,
   hashUnchanged,
   headersUnchanged,
-  israelDay,
+  israelDate,
+  nothingNew,
   parseGeminiResponse,
   sameContent,
-  sameFile,
+  screenUnchanged,
   validateFile,
 } from './lib/ohel-shmuel.mjs';
+import { fingerprint } from './lib/screen-fingerprint.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'shuls', 'ohel-shmuel.json');
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const PICTURE_TIMEOUT_MS = 30_000;
-const GEMINI_TIMEOUT_MS = 240_000;
-const TRIES = 3;
+/** A good answer takes 20-60 s. An overloaded Gemini hangs: better to ask again than to wait. */
+const GEMINI_TIMEOUT_MS = 120_000;
+/** Waits between tries, in seconds (so one try more than waits). SHUL_TEST_NO_WAIT=1: tests do not wait. */
+const PICTURE_WAITS = [2, 6];
+const GEMINI_WAITS = [5, 20, 60];
 
 const args = process.argv.slice(2);
 const has = (name) => args.includes(name);
@@ -87,22 +92,20 @@ function readJson(file) {
 }
 
 /** fetch with a timeout and a few tries for network errors, 429 and 5xx. The body is read inside the timeout. */
-async function request(url, init, timeoutMs, read) {
-  let last;
-  for (let i = 0; i < TRIES; i++) {
-    if (i) await sleep(2_000 * 3 ** (i - 1));
+async function request(name, url, init, timeoutMs, waits, read) {
+  const problems = [];
+  for (let i = 0; i <= waits.length; i++) {
+    if (i) await sleep(waits[i - 1] * (process.env.SHUL_TEST_NO_WAIT ? 0 : 1000));
     try {
       const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-      if ((res.status === 429 || res.status >= 500) && i < TRIES - 1) {
-        last = new Error(`HTTP ${res.status}`);
-        continue;
-      }
-      return { res, body: read ? await read(res) : null };
+      if (res.status !== 429 && res.status < 500) return { res, body: read ? await read(res) : null };
+      problems.push(`HTTP ${res.status}`);
     } catch (err) {
-      last = err;
+      problems.push(err?.name === 'TimeoutError' ? `no answer in ${timeoutMs / 1000} s` : err?.cause?.message || err?.message || 'request failed');
     }
+    console.warn(`! ${name}, try ${i + 1} of ${waits.length + 1}: ${problems[i]}`);
   }
-  throw new Error(last?.cause?.message || last?.message || 'request failed');
+  throw new Error(`${name} did not work after ${problems.length} tries (${problems.join('; ')})`);
 }
 
 const headersOf = (res) => ({ etag: res.headers.get('etag') ?? '', lastModified: res.headers.get('last-modified') ?? '' });
@@ -121,7 +124,7 @@ async function livePicture(source, force) {
   if (!force) {
     let head = null;
     try {
-      const { res } = await request(SOURCE_URL, { method: 'HEAD' }, PICTURE_TIMEOUT_MS);
+      const { res } = await request('picture check', SOURCE_URL, { method: 'HEAD' }, PICTURE_TIMEOUT_MS, []);
       if (res.ok) head = headersOf(res);
     } catch {
       /* fall through to the conditional GET */
@@ -136,7 +139,7 @@ async function livePicture(source, force) {
   if (!force && source?.lastModified && Number.isFinite(Date.parse(source.lastModified))) {
     conditional['if-modified-since'] = new Date(source.lastModified).toUTCString();
   }
-  const { res, body } = await request(SOURCE_URL, { headers: conditional }, PICTURE_TIMEOUT_MS, bytes);
+  const { res, body } = await request('picture download', SOURCE_URL, { headers: conditional }, PICTURE_TIMEOUT_MS, PICTURE_WAITS, bytes);
   if (res.status === 304) return null;
   if (!res.ok) throw new Error(`the picture server answered HTTP ${res.status}`);
   const h = headersOf(res);
@@ -147,18 +150,20 @@ async function livePicture(source, force) {
 /** Never let the key reach a log, whatever an error message contains. */
 const redact = (text, key) => String(text).split(key).join('***');
 
-async function askGemini(image, pictureDay, key) {
+async function askGemini(image, days, key) {
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const data = image.toString('base64');
   const call = (ultra) =>
     request(
+      `Gemini (${model})`,
       `${API}/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(buildGeminiRequest(data, pictureDay, ultra)),
+        body: JSON.stringify(buildGeminiRequest(data, days, ultra)),
       },
       GEMINI_TIMEOUT_MS,
+      GEMINI_WAITS,
       (res) => res.text(),
     );
   let { res, body } = await call(true);
@@ -214,6 +219,15 @@ async function main() {
   const sha256 = createHash('sha256').update(image).digest('hex');
   const same = hashUnchanged(prev?.source, sha256);
   if (same && !force) return finish('same picture as last time (SHA-256), nothing to do');
+
+  // The picture's own day. A server without Last-Modified: the day we saw it.
+  const modified = Number.isFinite(Date.parse(picture.lastModified)) ? new Date(picture.lastModified) : now;
+  const lastModified = modified.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const { screen, panel } = fingerprint(image);
+  if (!force && screenUnchanged(prev?.source, { lastModified, screen })) {
+    run.picture = 'new upload, same screen';
+    return finish('only the clock and other moving parts changed, nothing to do');
+  }
   run.picture = same ? 'unchanged (--force)' : 'CHANGED';
 
   const key = (process.env.GEMINI_API_KEY ?? '').trim();
@@ -222,11 +236,12 @@ async function main() {
     return finish('GEMINI_API_KEY not set — skipped');
   }
 
-  // The picture's own day. A server without Last-Modified: the day we saw it.
-  const modified = Number.isFinite(Date.parse(picture.lastModified)) ? new Date(picture.lastModified) : now;
+  // "Today" and "tomorrow" in the announcements count from the day the panel first looked like this.
+  const pictureDate = israelDate(modified);
+  const panelSince = panel && prev?.source?.panel === panel && prev.source.panelSince ? prev.source.panelSince : pictureDate;
   run.gemini = 'yes';
-  const { raw, model } = await askGemini(image, israelDay(modified), key);
-  const source = { etag: picture.etag, lastModified: modified.toISOString().replace(/\.\d{3}Z$/, 'Z'), sha256 };
+  const { raw, model } = await askGemini(image, { pictureDate, panelSince }, key);
+  const source = { etag: picture.etag, lastModified, sha256, ...(screen ? { screen, panel, panelSince } : {}) };
   const file = buildFile(raw, { source, now, extractedBy: model });
   const errors = validateFile(file, prev);
   if (errors.length) {
@@ -234,10 +249,11 @@ async function main() {
     return fail(errors);
   }
   console.log(`✓ read by ${model}: ${summary(file)}`);
-  for (const o of file.overrides) console.log(`  ! ${o.target} ${o.status}${o.newTime ? ` → ${o.newTime}` : ''} (${o.note})`);
+  for (const o of file.overrides) console.log(`  ! ${o.target} ${o.status}${o.newTime ? ` → ${o.newTime}` : ''} on ${o.effectiveDate} (${o.note})`);
+  for (const a of file.announcements) if (a.effectiveDate) console.log(`  · ${a.kind} for ${a.effectiveDate}: ${a.he}`);
 
-  if (prev && sameFile(prev, file)) return finish('the published JSON is already up to date');
-  const what = prev && sameContent(prev, file) ? 'same times, newer picture' : 'new times or announcements';
+  if (!force && prev && nothingNew(prev, file)) return finish('same times and announcements, same day: nothing to publish');
+  const what = prev && sameContent(prev, file) ? 'same times, new day' : 'new times or announcements';
   if (has('--check')) {
     console.log(formatFile(file));
     return finish(`--check: ${what} (not written)`);

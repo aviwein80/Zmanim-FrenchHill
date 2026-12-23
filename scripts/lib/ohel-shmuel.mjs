@@ -51,6 +51,9 @@ const RANGES = {
   other: ['00:00', '23:59'],
 };
 
+/** A notice may name a day this far back / ahead of the picture; anything else is a misreading. */
+const DATE_WINDOW_DAYS = [-31, 400];
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HEBREW = /[\u05D0-\u05EA]/;
 
@@ -58,6 +61,22 @@ const HEBREW = /[\u05D0-\u05EA]/;
 export const isTime = (t) => typeof t === 'string' && HHMM.test(t);
 /** @param {string} t */
 const minutes = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+// ---------------------------------------------------------------------------- dates (Israel, "YYYY-MM-DD")
+
+const DAY_MS = 86_400_000;
+
+/** The Israel calendar date of an instant. @param {string | number | Date} when */
+export const israelDate = (when) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(when));
+
+/** @param {string} date @param {number} days */
+export const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** @param {unknown} v */
+export const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(`${v}T00:00:00Z`)) && addDays(v, 0) === v;
+
+const weekdayName = (/** @type {string} */ date, /** @type {string} */ locale) =>
+  new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'long' }).format(new Date(`${date}T00:00:00Z`));
 
 // ---------------------------------------------------------------------------- change detection
 
@@ -137,6 +156,7 @@ export const EXTRACTION_SCHEMA = {
           he: S('The full Hebrew text, understandable on its own, without the time and the bracketed place given separately'),
           time: S('HH:MM of a shiur / event; empty if none'),
           room: S('The bracketed place of a shiur / event, without the brackets; empty if none'),
+          effectiveDate: S('YYYY-MM-DD, the (last) day this is about. Always for an alert; for other kinds only if the text names one particular day, else empty'),
         },
       },
     },
@@ -144,13 +164,14 @@ export const EXTRACTION_SCHEMA = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        required: ['list', 'role', 'time', 'status', 'note'],
+        required: ['list', 'role', 'time', 'status', 'effectiveDate', 'note'],
         properties: {
           list: S('The list that holds the affected line', { enum: ['weekday', 'shabbat'], format: 'enum' }),
           role: S('role of the affected line', { enum: ROLES, format: 'enum' }),
           time: S('time of the affected line as it stands in that list, HH:MM'),
           status: S('canceled or changed', { enum: STATUSES, format: 'enum' }),
           newTime: S('Only for "changed": the new time, HH:MM; else empty'),
+          effectiveDate: S('YYYY-MM-DD, the day on which this line is canceled or moved'),
           note: S('The announcement words behind this change, in Hebrew, short'),
         },
       },
@@ -158,10 +179,21 @@ export const EXTRACTION_SCHEMA = {
   },
 };
 
-/** @param {string} pictureDay e.g. "Tuesday 2026-12-22" (Israel date of the picture) */
-export function buildPrompt(pictureDay) {
+/**
+ * @typedef {{ pictureDate: string, panelSince: string }} Days
+ *   pictureDate: Israel date of the picture ("today" on the screen);
+ *   panelSince: the date the announcements panel first looked exactly as it does now. A notice
+ *   written on Tuesday evening still says "מחר" in the picture of Wednesday 00:33, and still means
+ *   Wednesday: day words count from the day they were written.
+ */
+
+/** @param {Days} days */
+export function buildPrompt({ pictureDate, panelSince }) {
+  const calendar = Array.from({ length: 9 }, (_, i) => addDays(panelSince, i))
+    .map((d) => `${d} = ${weekdayName(d, 'en-US')} (${weekdayName(d, 'he-IL')})`)
+    .join('\n   ');
   return `You are transcribing the lobby screen of the synagogue "אהל שמואל" in French Hill, Jerusalem.
-The picture was published on ${pictureDay} (Israel). People rely on these times, so copy exactly what is printed. Never guess, never fill a gap, never correct a time. Return only JSON.
+The picture was published on ${weekdayName(pictureDate, 'en-US')} ${pictureDate} (Israel). People rely on these times, so copy exactly what is printed. Never guess, never fill a gap, never correct a time. Return only JSON.
 
 The screen has three parts to read:
 
@@ -179,9 +211,13 @@ The screen has three parts to read:
 3. MIDDLE panel, "הודעות" (announcements). Read every line; this part matters most.
    - One announcement per item, in the printed order. Each he must make sense on its own: if a line continues the one above (e.g. "ובימי ראשון"), repeat the name and subject; under a heading such as "מזל טוב וברכות" start each item with "מזל טוב".
    - kind: "alert" for anything that cancels, moves or changes a prayer time, or announces Rosh Chodesh, a fast day or a chag; "shiur" for classes; "mazalTov" for congratulations; "notice" for the rest.
+   - effectiveDate (YYYY-MM-DD): the day the announcement is about; if it covers several days, the last one. Always give it for an alert. For the other kinds give it only when the text names one particular day (a date, היום, מחר, a coming event). Leave it empty for regular shiurim (also "בימי ראשון" and everything under the heading "לשעורי - היום"), for mazal tov and for general notices.
    - Empty panel = empty array.
 
-overrides: for every announcement that cancels or moves a minyan, add one item per affected line of the weekday or Shabbat list (list + role + time exactly as you transcribed it there), with status "canceled" or "changed" (then newTime). Weekday lines: only if the change is for the day of the picture. Shabbat lines: only if it is for the Shabbat in the left column. A change for any other day stays an alert announcement only. If nothing is canceled or moved, return an empty array.
+Which day: these announcements were written on ${panelSince}. "היום", "הערב", "הלילה" mean ${panelSince}; "מחר" means ${addDays(panelSince, 1)}. A named weekday is the next one from that day on. If a cancellation or change names no day at all, it is for ${pictureDate}.
+   ${calendar}
+
+overrides: for every announcement that cancels or moves a minyan, add one item per affected line of the weekday or Shabbat list (list + role + time exactly as you transcribed it there), with status "canceled" or "changed" (then newTime) and its effectiveDate by the rules above. Several days: one item per day, at most the next 7 days. A line of the Shabbat list: the date of that Shabbat (its Friday for "erevMincha"). If nothing is canceled or moved, return an empty array.
 
 clockOnScreen: the clock at the top of the screen.
 
@@ -192,16 +228,16 @@ Use ״ and ׳ for Hebrew abbreviations. All times are HH:MM, 24-hour.`;
 /**
  * generateContent request body.
  * @param {string} imageBase64
- * @param {string} pictureDay
+ * @param {Days} days
  * @param {boolean} [ultra] ask for the finest image tokenisation (small print)
  */
-export function buildGeminiRequest(imageBase64, pictureDay, ultra = true) {
+export function buildGeminiRequest(imageBase64, days, ultra = true) {
   return {
     contents: [
       {
         role: 'user',
         parts: [
-          { text: buildPrompt(pictureDay) },
+          { text: buildPrompt(days) },
           {
             inlineData: { mimeType: 'image/jpeg', data: imageBase64 },
             ...(ultra ? { mediaResolution: { level: 'MEDIA_RESOLUTION_ULTRA_HIGH' } } : {}),
@@ -251,6 +287,7 @@ export function cleanText(v) {
     .replace(/([\u05D0-\u05EA])['’`]/g, '$1׳')
     .replace(/["“”„]/g, '״')
     .replace(/\s+/g, ' ')
+    .replace(/ ([,.:;!?])(?=\s|$)/g, '$1')
     .trim();
 }
 
@@ -259,6 +296,17 @@ export function cleanText(v) {
 export function cleanTime(v) {
   const t = typeof v === 'string' ? v.trim() : '';
   return /^\d:[0-5]\d$/.test(t) ? `0${t}` : t;
+}
+
+/**
+ * The date Gemini gave. When it gave none: the day after the panel was written if the text says
+ * "מחר", else `fallback`.
+ * @param {unknown} v @param {string} text @param {string} fallback @param {string} panelSince
+ */
+function cleanDate(v, text, fallback, panelSince) {
+  const given = typeof v === 'string' ? v.trim() : '';
+  if (given) return given;
+  return fallback && /(^|[^\u05D0-\u05EA])[ולמ]?מחר(?![\u05D0-\u05EA])/.test(text) ? addDays(panelSince, 1) : fallback;
 }
 
 /** @param {unknown} v */
@@ -299,10 +347,13 @@ function buildEntries(list, raw) {
  * The board's JSON from an extraction. Text is normalised, ids are computed here (never by the
  * model) and overrides are resolved to ids; a target that is not in its list keeps the id it would
  * have had, so the validator reports it as dangling.
+ * Alerts and overrides always get an effectiveDate (default: the picture's own day).
  * @param {any} raw
- * @param {{ source: { etag: string, lastModified: string, sha256: string }, now: Date, extractedBy: string }} meta
+ * @param {{ source: { etag: string, lastModified: string, sha256: string, screen?: string, panel?: string, panelSince?: string }, now: Date, extractedBy: string }} meta
  */
 export function buildFile(raw, { source, now, extractedBy }) {
+  const pictureDate = israelDate(source.lastModified);
+  const panelSince = source.panelSince ?? pictureDate;
   const x = raw && typeof raw === 'object' ? raw : {};
   const sh = x.shabbat && typeof x.shabbat === 'object' ? x.shabbat : {};
   return {
@@ -333,6 +384,8 @@ export function buildFile(raw, { source, now, extractedBy }) {
           const room = cleanRoom(a?.room);
           if (time) out.time = time;
           if (room) out.room = room;
+          const date = cleanDate(a?.effectiveDate, out.he, a?.kind === 'alert' ? pictureDate : '', panelSince);
+          if (date && a?.kind !== 'mazalTov') out.effectiveDate = date;
           return out;
         })
       : null,
@@ -346,6 +399,7 @@ export function buildFile(raw, { source, now, extractedBy }) {
           const newTime = cleanTime(o?.newTime);
           if (newTime) out.newTime = newTime;
           out.note = cleanText(o?.note);
+          out.effectiveDate = cleanDate(o?.effectiveDate, out.note, pictureDate, panelSince);
           return out;
         })
       : null,
@@ -373,6 +427,18 @@ export function validateFile(file, prev = null) {
   if (!Number.isFinite(Date.parse(file.source?.lastModified))) errors.push('source.lastModified is not a date');
   if (!/^[0-9a-f]{64}$/.test(file.source?.sha256 ?? '')) errors.push('source.sha256 is not a SHA-256');
   if (file.location?.tzid !== TZ) errors.push(`location.tzid must be ${TZ}`);
+
+  for (const k of ['screen', 'panel']) {
+    if (file.source?.[k] && !/^[0-9a-f]{64}$/.test(file.source[k])) errors.push(`source.${k} is not a SHA-256`);
+  }
+  if (file.source?.panelSince !== undefined && !isDate(file.source.panelSince)) errors.push('source.panelSince is not a date');
+  const pictureDate = Number.isFinite(Date.parse(file.source?.lastModified)) ? israelDate(file.source.lastModified) : '';
+  const checkDate = (/** @type {string} */ where, /** @type {any} */ v) => {
+    if (!isDate(v)) errors.push(`${where}: effectiveDate "${v}" is not a date (YYYY-MM-DD)`);
+    else if (pictureDate && (v < addDays(pictureDate, DATE_WINDOW_DAYS[0]) || v > addDays(pictureDate, DATE_WINDOW_DAYS[1]))) {
+      errors.push(`${where}: effectiveDate ${v} is too far from the picture's day (${pictureDate})`);
+    }
+  };
 
   const weekday = Array.isArray(file.weekday) ? file.weekday : [];
   const shabbat = file.shabbat && typeof file.shabbat === 'object' ? file.shabbat : {};
@@ -442,6 +508,7 @@ export function validateFile(file, prev = null) {
       if (typeof a?.he !== 'string' || a.he.trim().length < 2 || a.he.length > 240) errors.push(`${where}: text must be 2-240 characters`);
       if (a?.time !== undefined && !isTime(a.time)) errors.push(`${where}: bad time "${a.time}"`);
       if (a?.room !== undefined) checkText(`${where} room`, a.room, 30);
+      if (a?.kind === 'alert' || a?.effectiveDate !== undefined) checkDate(where, a?.effectiveDate);
     }
   }
 
@@ -451,8 +518,10 @@ export function validateFile(file, prev = null) {
     for (const [i, o] of file.overrides.entries()) {
       const where = `override ${i + 1} (${o?.target})`;
       if (!ids.has(o?.target)) errors.push(`${where}: points at no line of the lists`);
-      if (seen.has(o?.target)) errors.push(`${where}: second override for the same line`);
-      seen.add(o?.target);
+      const key = `${o?.target} ${o?.effectiveDate}`;
+      if (seen.has(key)) errors.push(`${where}: second override for the same line and day`);
+      seen.add(key);
+      checkDate(where, o?.effectiveDate);
       if (!STATUSES.includes(o?.status)) errors.push(`${where}: unknown status "${o?.status}"`);
       if (o?.status === 'changed' && !isTime(o?.newTime)) errors.push(`${where}: "changed" without a valid newTime`);
       if (o?.note !== undefined) checkText(`${where} note`, o.note, 160);
@@ -463,14 +532,33 @@ export function validateFile(file, prev = null) {
 
 // ---------------------------------------------------------------------------- comparing + writing
 
+/** Hebrew text without spaces and punctuation: two readings of one picture may differ in a comma. */
+const letters = (/** @type {string} */ k, /** @type {unknown} */ v) =>
+  typeof v === 'string' && ['he', 'header', 'note', 'room', 'parsha'].includes(k) ? v.replace(/[^\p{L}\p{N}]/gu, '') : v;
 /** @param {any} f */
-const content = (f) => JSON.stringify({ w: f?.weekday, s: f?.shabbat, a: f?.announcements, o: f?.overrides });
+const content = (f) =>
+  JSON.stringify({ w: f?.weekday, s: { ...f?.shabbat, notes: f?.shabbat?.notes?.map((/** @type {string} */ he) => ({ he })) }, a: f?.announcements, o: f?.overrides }, letters);
 
 /** Same times and announcements (whatever picture they came from). @param {any} a @param {any} b */
 export const sameContent = (a, b) => Boolean(a && b) && content(a) === content(b);
 
-/** Nothing worth publishing: same content read from the same picture. @param {any} a @param {any} b */
-export const sameFile = (a, b) => sameContent(a, b) && JSON.stringify(a.source) === JSON.stringify(b.source);
+/** Same Israel date. @param {any} a @param {any} b two `source` objects */
+export const sameDay = (a, b) =>
+  Number.isFinite(Date.parse(a?.lastModified)) && Number.isFinite(Date.parse(b?.lastModified)) && israelDate(a.lastModified) === israelDate(b.lastModified);
+
+/**
+ * Nothing on the screen changed except what moves by itself (clock, names, …), and it is still the
+ * day we read it on. On a new day the picture is read again: "today" now means another day.
+ * @param {any} source @param {{ lastModified: string, screen: string }} seen
+ */
+export const screenUnchanged = (source, seen) => Boolean(seen.screen) && source?.screen === seen.screen && sameDay(source, seen);
+
+/**
+ * Not worth publishing: the same content for the same day. (Every publication redeploys the site
+ * and reloads the board, and the shul uploads twelve pictures a day.)
+ * @param {any} prev @param {any} file
+ */
+export const nothingNew = (prev, file) => sameContent(prev, file) && sameDay(prev.source, file.source) && Boolean(prev.source.screen);
 
 /** Stable, diff-friendly JSON: one line per entry / announcement / override. @param {any} file */
 export function formatFile(file) {
@@ -488,11 +576,4 @@ export function formatFile(file) {
     return `  ${JSON.stringify(k)}: ${Array.isArray(v) ? block(v, '  ') : line(v)}`;
   });
   return `{\n${out.join(',\n')}\n}\n`;
-}
-
-/** "Tuesday 2026-12-22": the picture's own day in Israel. @param {string | number | Date} when */
-export function israelDay(when) {
-  const d = new Date(when);
-  const day = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long' }).format(d);
-  return `${day} ${new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d)}`;
 }

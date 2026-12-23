@@ -21,6 +21,8 @@ async function fixtures(ROOT) {
   const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
   const normal = read('2026-12-22.expected.json');
   const changes = lib.buildFile(read('changes.extraction.json'), { source: normal.source, now: new Date('2026-12-22T12:00:00Z'), extractedBy: 'fixture' });
+  // Written on Tuesday at 20:33 about Wednesday morning.
+  const evening = lib.buildFile(read('evening.extraction.json'), { source: { ...normal.source, lastModified: '2026-12-22T18:33:28Z' }, now: new Date('2026-12-22T18:40:00Z'), extractedBy: 'fixture' });
   const quiet = { ...normal, announcements: [] };
   // The most the updater accepts: every slot of the expanded card in use, 20 long announcements.
   const w = normal.weekday;
@@ -32,11 +34,11 @@ async function fixtures(ROOT) {
       ...w.slice(11, 14),
       ...Array.from({ length: 12 }, (_, i) => ({ ...w[14], id: `m${i}`, time: `${pad(17 + Math.floor(i / 2))}:${(i % 2) * 3}5` })),
     ],
-    announcements: Array.from({ length: 20 }, (_, i) => ({ id: `x${i}`, kind: i ? 'notice' : 'alert', he: 'הודעה ארוכה במיוחד לציבור המתפללים '.repeat(6).trim() })),
+    announcements: Array.from({ length: 20 }, (_, i) => ({ id: `x${i}`, kind: i ? 'notice' : 'alert', effectiveDate: '2026-12-22', he: 'הודעה ארוכה במיוחד לציבור המתפללים '.repeat(6).trim() })),
   };
-  const errors = lib.validateFile(changes).concat(lib.validateFile(quiet), lib.validateFile(full));
+  const errors = lib.validateFile(changes).concat(lib.validateFile(evening), lib.validateFile(quiet), lib.validateFile(full));
   if (errors.length) throw new Error(`fixtures do not pass the updater's own checks: ${errors.join('; ')}`);
-  return { normal, changes, quiet, full, picture: fs.readFileSync(path.join(dir, '2026-12-22.jpg')) };
+  return { normal, changes, evening, quiet, full, picture: fs.readFileSync(path.join(dir, '2026-12-22.jpg')) };
 }
 
 /** Card + strip readout. */
@@ -68,6 +70,7 @@ function readShul() {
       pos: document.querySelector('#ann-pos').textContent,
       kind: ann.dataset.kind,
       mark: vis(document.querySelector('#ann-mark')),
+      when: document.querySelector('#ann-when').textContent,
       bg: getComputedStyle(ann).backgroundColor,
       btns: [...document.querySelectorAll('.ann-btn')].map((b) => b.getBoundingClientRect()).map((r) => [Math.round(r.width), Math.round(r.height)]),
     },
@@ -166,7 +169,7 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
     s.state === 'ok' && s.ctx === 'Weekday' && s.next === 'in 2h 5m' && texts(s) === 'Mincha 4:25PM,Maariv 5:05PM,Maariv 6:05PM,Maariv 7:30PM' && s.rows[0].next && s.rows[0].room === 'בהיכל' && !s.badge && !s.stale,
     JSON.stringify(s.rows),
   );
-  check(`${tag} strip: first announcement, no alert look`, s.strip && s.strip.pos === '1/6' && s.strip.kind === 'shiur' && !s.strip.mark && s.strip.text.endsWith('· 09:30 (במקלט)'), JSON.stringify(s.strip));
+  check(`${tag} strip: first announcement, no alert look`, s.strip && s.strip.pos === '1/6' && s.strip.kind === 'shiur' && !s.strip.mark && s.strip.when === '' && s.strip.text.endsWith('· 09:30 (במקלט)'), JSON.stringify(s.strip));
   await audit('weekday');
   s = await go('2026-12-22T23:20:00+02:00');
   check(`${tag} shul card: after the last Maariv, tomorrow's Shacharit`, texts(s) === 'Shacharit 6:09AM,Shacharit 6:20AM,Shacharit 6:45AM,Shacharit 7:10AM' && s.rows.every((r) => r.tag === 'Tomorrow'), JSON.stringify(s.rows));
@@ -187,7 +190,7 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   const lastCtx = s.ctx;
   await page.waitForFunction(() => document.querySelector('#shul-ctx').textContent === 'Motzei Shabbat', null, { timeout: 6000 }).catch(() => {});
   s = await page.evaluate(readShul);
-  check(`${tag} shul card: after the last Shabbat line, the weekday list (live, 18:21)`, lastCtx === 'Shabbat · ויחי' && s.ctx === 'Motzei Shabbat' && s.rows[0].text === 'Maariv 7:30PM', `${lastCtx} → ${s.ctx} ${texts(s)}`);
+  check(`${tag} shul card: after the last Shabbat line, Sunday morning and no weekday Maariv (live, 18:21)`, lastCtx === 'Shabbat · ויחי' && s.ctx === 'Motzei Shabbat' && texts(s) === 'Shacharit 6:09AM,Shacharit 6:20AM,Shacharit 6:45AM,Shacharit 7:10AM' && s.rows.every((r) => r.tag === 'Tomorrow'), `${lastCtx} → ${s.ctx} ${texts(s)}`);
   await audit('motzei shabbat');
 
   // ---- canceled / changed minyanim, alerts
@@ -199,7 +202,7 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   );
   check(`${tag} alert badge in the shul card header`, s.badge);
   const calmBg = 'rgb(255, 250, 241)';
-  check(`${tag} strip: the alert comes first, highlighted with "!"`, s.strip.kind === 'alert' && s.strip.mark && s.strip.bg !== calmBg && s.strip.pos === '1/6' && s.strip.text.includes('06:45'), JSON.stringify(s.strip));
+  check(`${tag} strip: the alert comes first, highlighted with "!"`, s.strip.kind === 'alert' && s.strip.mark && s.strip.bg !== calmBg && s.strip.pos === '1/6' && s.strip.text.includes('06:45') && s.strip.when === 'Today, 22 Dec', JSON.stringify(s.strip));
   await audit('canceled');
   s = await go('2026-12-22T14:20:00+02:00');
   check(`${tag} changed minyan: new time, old time struck, tagged, countdown to the new time`, s.rows[0].text === 'Mincha 4:40PM' && s.rows[0].old === '4:25' && s.rows[0].flag === 'Changed' && s.rows[0].next && s.next === 'in 2h 20m', JSON.stringify(s.rows[0]));
@@ -211,6 +214,24 @@ async function verifyShul({ viewport, tag, URL_BASE, OUT, ROOT, check, mockNetwo
   await page.evaluate(() => localStorage.removeItem('frenchhill-board:settings:v1'));
   s = await go('2026-12-23T06:30:00+02:00');
   check(`${tag} the next day: change, badge and alerts are gone, the date note appears`, s.rows[0].flag === '' && s.rows[0].next && !s.badge && s.strip.kind === 'shiur' && s.strip.pos === '1/4' && s.stale === 'Shul times from 22 Dec', JSON.stringify(s));
+
+  // ---- an evening notice about tomorrow morning
+  s = await go('2026-12-22T23:20:00+02:00', fx.evening);
+  check(
+    `${tag} evening notice: labelled "Tomorrow", tomorrow's 6:45 already struck through`,
+    s.strip.kind === 'alert' && s.strip.when === 'Tomorrow, 23 Dec' && s.rows[2].text === 'Shacharit 6:45AM' && s.rows[2].tag === 'Tomorrow' && s.rows[2].flag === 'Canceled' && s.rows[2].struck && s.badge,
+    JSON.stringify(s),
+  );
+  await audit('evening notice');
+  await go('2026-12-22T23:59:57+02:00');
+  await page.waitForFunction(() => document.querySelector('#ann-when').textContent.startsWith('Today'), null, { timeout: 6000 }).catch(() => {});
+  s = await page.evaluate(readShul);
+  check(`${tag} evening notice: still there after midnight, now "Today" (live)`, s.strip.kind === 'alert' && s.strip.when === 'Today, 23 Dec' && s.rows[2].flag === 'Canceled' && s.rows[2].tag === '' && s.badge, JSON.stringify(s));
+  s = await go('2026-12-23T06:30:00+02:00');
+  check(`${tag} evening notice: in the morning 6:45 is canceled and 7:10 is next`, s.rows[0].flag === 'Canceled' && s.rows[1].next && s.next === 'in 40m', JSON.stringify(s.rows));
+  await audit('evening notice next morning');
+  s = await go('2026-12-24T06:30:00+02:00');
+  check(`${tag} evening notice: gone the day after`, s.strip.kind === 'shiur' && !s.badge && s.rows[0].next, JSON.stringify(s));
 
   // ---- strip: buttons and touch
   s = await go(NOON, fx.changes);

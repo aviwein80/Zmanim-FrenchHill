@@ -6,7 +6,7 @@
   "city": "French Hill, Jerusalem",
   "sourceUrl": "https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg",
   "source": { "etag": "\"bc844cfd992dd1:0\"", "lastModified": "2026-12-23T12:33:26Z", "sha256": "c5a898e50ce0b7617aee65bd31e3b02137b11777d6d1b89ac3e9ebbb18a3e7a5", "screen": "85a9e534f1c51a6c04e2302663d683af7ff0dc5854dacd1fde33607eff8cbf23", "panel": "1326a031abd75edde11bd3a74eda9bc9f2da2e6ea629acd3ba91446115aa6630", "panelSince": "2026-12-23", "clockOnScreen": "14:33:24" },
-  "updatedAt": "2026-12-23T12:48:28Z",
+  "updatedAt": "2026-12-23T12:51:09Z",
   "extractedBy": "gemini-3.8-flash",
   "location": { "lat": 31.805, "lon": 35.24, "tzid": "Asia/Jerusalem", "il": true },
   "weekday": [
@@ -57,7 +57,7 @@
       { "id": "sh-other-1821", "role": "other", "time": "18:21", "he": "אבות ובנים" }
     ],
     "notes": [
-      "סוף זמן ק״ש גר״א: 09:08 נא שימו לב",
+      "נא שימו לב סוף זמן ק״ש גר״א: 09:08",
       "שעה לאחר צאת השבת"
     ]
   },
@@ -66,8 +66,8 @@
     { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Masechet Bava Batra with Rav Uriel Schlanger", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
     { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Masechet Pesachim with Rav Uriel Schlanger", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
     { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים ובימי ראשון", "en": "Masechet Pesachim with Rav Uriel Schlanger on Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
-    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" },
-    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ גבריאל רוזן, להולדת הבן", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
+    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" },
+    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
   ],
   "overrides": []
 }

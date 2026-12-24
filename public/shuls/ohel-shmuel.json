@@ -5,8 +5,8 @@
   "hebrewName": "אהל שמואל",
   "city": "French Hill, Jerusalem",
   "sourceUrl": "https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg",
-  "source": { "etag": "\"f8122fa02d93dd1:0\"", "lastModified": "2026-12-23T22:33:26Z", "sha256": "46f44c899b5929a6efdf319e939d14438f36c145a5d8a144430bb3eabb3959dc", "screen": "bcc51e05259af3bb392488ac8ef48bc161273d2ee82b4a6e91522b8fa033ce17", "panel": "1326a031abd75edde11bd3a74eda9bc9f2da2e6ea629acd3ba91446115aa6630", "panelSince": "2026-12-23", "clockOnScreen": "00:33:24" },
-  "updatedAt": "2026-12-23T23:48:11Z",
+  "source": { "etag": "\"5a26e2ea5f93dd1:0\"", "lastModified": "2026-12-24T04:33:26Z", "sha256": "208d33584212d86bf960846e3704dbc54f4d4ffa0e2110385219b6d65586f69d", "screen": "14baab01b5e71bc3aefeb96a2e8b2ee44eb120c951abfbdfb3ed615b9b058f9d", "panel": "1326a031abd75edde11bd3a74eda9bc9f2da2e6ea629acd3ba91446115aa6630", "panelSince": "2026-12-23", "clockOnScreen": "06:33:23" },
+  "updatedAt": "2026-12-24T04:38:35Z",
   "extractedBy": "gemini-3.8-flash",
   "location": { "lat": 31.805, "lon": 35.24, "tzid": "Asia/Jerusalem", "il": true },
   "weekday": [
@@ -62,10 +62,10 @@
     ]
   },
   "announcements": [
-    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב. הדף היומי", "en": "Daf Yomi with the Rav", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
-    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Masechet Bava Batra with Rav Uriel Schlanger", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
-    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Masechet Pesachim with Rav Uriel Schlanger", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
-    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים בימי ראשון", "en": "Masechet Pesachim with Rav Uriel Schlanger on Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב. הדף היומי", "en": "The Rav, Daf Yomi", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
+    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Rav Uriel Schlanger, Masechet Bava Batra", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
+    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Rav Uriel Schlanger, Masechet Pesachim", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים ובימי ראשון", "en": "Rav Uriel Schlanger, Masechet Pesachim, Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
     { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" },
     { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
   ],

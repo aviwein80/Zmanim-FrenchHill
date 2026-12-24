@@ -3,9 +3,12 @@ name: Update Ohel Shmuel times
 # WHEN IT RUNS. At :10 and :40 past every hour, all day. The shul's screen is uploaded every two
 # hours at about :33 (Israel winter time: after the even hours), so the :40 run is the one that sees
 # a new picture first; :00 and :30 are also GitHub's busiest minutes.
-# This is what we ask for. GitHub starts scheduled runs late and skips many: on 23-24 Dec 2026 only
-# 3 of about 35 ran. A run that is skipped is made up for by the next one.
-# To change the times, edit only the cron line below (UTC).
+# Two clocks start it:
+#  - an outside timer (cron-job.org, Avi's account), which starts it like the "Run workflow" button.
+#    To change its times, edit the job there. How it is set up: CLAUDE.md, "The outside timer";
+#  - GitHub's own schedule (the cron line below, UTC), as a backup. GitHub starts scheduled runs late
+#    and skips most of them: on 23-24 Dec 2026 only 4 of about 55 ran.
+# Both at once do no harm: the second run waits for the first and then finds nothing new.
 #
 # BY HAND. Actions → Update Ohel Shmuel times → Run workflow. Tick "force" to read and publish the
 # picture again even if it did not change.

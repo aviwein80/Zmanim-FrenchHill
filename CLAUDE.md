@@ -157,9 +157,21 @@ So about half an hour after the Action at most, untouched, at any time of day (n
 
 ## Automatic update
 `.github/workflows/update-ohel-shmuel.yml`: `cron: '10,40 * * * *'` (UTC, so the same all year; :40 is just after the shul's upload at
-about :33) + manual dispatch with a **force** box (`--force`: read, translate and publish the picture even if it did not change). To
-change the times edit only that line. GitHub starts scheduled runs late and **drops most of them**: with `*/30`, 3 of about 35 ran on
-23-24 Dec 2026, 4-6½ h apart. A dropped run is made up by the next, so a new notice can take hours to reach the board.
+about :33) + manual dispatch with a **force** box (`--force`: read, translate and publish the picture even if it did not change).
+GitHub starts scheduled runs late and **drops most of them** (23-24 Dec 2026: 4 of about 55 ran, 4-10 h apart), so its schedule is only
+the backup of the outside timer.
+
+**The outside timer**: a job in Avi's account at cron-job.org, at :10 and :40, sends what the "Run workflow" button does:
+`POST https://api.github.com/repos/aviwein80/Zmanim-FrenchHill/actions/workflows/update-ohel-shmuel.yml/dispatches`, body
+`{"ref":"main"}`, headers `Authorization: Bearer <key>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`,
+`Content-Type: application/json`. Success = 200 with the run's link. Its runs show as `workflow_dispatch` by aviwein80.
+- The key is a fine-grained GitHub token for this repository only, permission **Actions: read and write** (it can start and stop
+  workflows; no code, no secrets). It lives only in the cron-job.org job: never in the repo, never in a chat. It expires after at most a
+  year; an expired one gives 401 there. New key: github.com/settings/personal-access-tokens → same settings → replace the
+  `Authorization` value in the job (Advanced tab).
+- cron-job.org emails Avi after 12 failures in a row (6 h) and switches a job off after about 25. GitHub's schedule goes on meanwhile.
+
+What a run does:
 1. `HEAD` the picture; same `ETag` + `Last-Modified` as the last upload looked at → stop. (No usable HEAD → conditional GET.) That is
    the published `source`, or a later upload that had nothing new (`seen` in the state file, see "Hiccup or outage"), else every run
    until the next upload would ask Gemini about it again. It counts only next to the publication it was compared with. A *failed*

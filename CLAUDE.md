@@ -156,13 +156,14 @@ cached copy ("Saved copy"), else "Photo needs internet". Never precached (~290 K
 So about half an hour after the Action at most, untouched, at any time of day (not only at the 03:00 reload).
 
 ## Automatic update
-`.github/workflows/update-ohel-shmuel.yml`: `cron: '*/30 * * * *'` (UTC, so the same all year) + manual dispatch with a **force**
-box (`--force`: read, translate and publish the picture even if it did not change). To change the times edit only that line. GitHub
-starts scheduled runs late and drops some (first night: 2 of 7 ran, up to 1½ h late); a dropped run is made up by the next.
+`.github/workflows/update-ohel-shmuel.yml`: `cron: '10,40 * * * *'` (UTC, so the same all year; :40 is just after the shul's upload at
+about :33) + manual dispatch with a **force** box (`--force`: read, translate and publish the picture even if it did not change). To
+change the times edit only that line. GitHub starts scheduled runs late and **drops most of them**: with `*/30`, 3 of about 35 ran on
+23-24 Dec 2026, 4-6½ h apart. A dropped run is made up by the next, so a new notice can take hours to reach the board.
 1. `HEAD` the picture; same `ETag` + `Last-Modified` as the last upload looked at → stop. (No usable HEAD → conditional GET.) That is
-   the published `source`, or a later upload that had nothing new: `--seen` keeps it in the **Actions cache**
-   (`.cache/ohel-shmuel-seen.json`), else every run until the next upload would ask Gemini about it again. It counts only next to
-   the publication it was compared with. A *failed* reading is not remembered: it is tried again half an hour later.
+   the published `source`, or a later upload that had nothing new (`seen` in the state file, see "Hiccup or outage"), else every run
+   until the next upload would ask Gemini about it again. It counts only next to the publication it was compared with. A *failed*
+   reading is not remembered: the next run tries it again.
 2. Download; same `sha256`, or same **screen** on the same Israel day → stop. `scripts/lib/screen-fingerprint.mjs` decodes the JPEG
    (`jpeg-js`, pure JS, dev dependency) and hashes the pixels without the parts that move by themselves: clock, date, the
    scrolling names, the "זמני היום" box. Everything else counts, also what we do not read. The red "next minyan" line in the
@@ -182,14 +183,23 @@ starts scheduled runs late and drops some (first night: 2 of 7 ran, up to 1½ h 
 5. Valid → write, `npm test && npm run build`, commit `public/shuls/` as github-actions[bot], dispatch `deploy.yml` (a push
    with `GITHUB_TOKEN` starts no workflow). Same content (punctuation and the wording of the English aside) for the same day → not published: every
    publication reloads the board. The first reading of each day is published for its date.
-   Anything else → **nothing written**, exit 1 with the reasons, GitHub emails the owner, last good times stay live.
+   Anything else → **nothing written**, last good times stay live, and:
+- **Hiccup or outage** (`hiccup()`, `NoAnswer`). The shul's server or Gemini does not answer after all tries (no connection, timeout,
+  HTTP 408 / 429 / 5xx) → exit 0 with a "Skipped this time" warning on the run, no email. Exit 1 (GitHub emails the owner) only when no
+  check has worked for **6 h** *and* this is not the first failure since then: GitHub often starts nothing for that long (23 Dec: worked
+  12:58, next run 19:25 with Gemini busy), and one failure after a gap is no outage. Once it fails it fails on every run until a check
+  works. Past 30 h even a first failure fails, so a lost state file cannot hide an outage.
+- What does not pass by itself (bad reading, not a picture, refused key, retired model, other 4xx) → exit 1 at once.
+- The runs hand on `.cache/ohel-shmuel-state.json` (`--state`) in the **Actions cache**, saved by every run, failed ones too:
+  `{ lastOk, failedSince?, seen }`. A publication (`updatedAt`) counts as a successful check as well. Without `--state` (by hand)
+  every failure is exit 1.
 - **Secret** `GEMINI_API_KEY` (Settings → Secrets and variables → Actions). Missing → "GEMINI_API_KEY not set — skipped",
   the run succeeds. **Model**: `gemini-3.8-flash`, or the repository *variable* `GEMINI_MODEL`; a 404 names it.
 - Every run logs one line: UTC + Israel time, ETag, Last-Modified, picture changed, Gemini called, JSON changed, result.
 - If the shul really shortens a list by more than a third, or prints a Yom Tov screen in another layout, runs fail until
   someone looks: update the JSON (from the picture) or the limits by hand.
 - GitHub **disables scheduled workflows after 60 days** without repo activity in a public repo: re-enable under Actions.
-- Options: `--check`, `--force`, `--seen <file>`, `--image <file>`, `--from-json <file>`, `--out <file>` (see the script's header).
+- Options: `--check`, `--force`, `--state <file>`, `--image <file>`, `--from-json <file>`, `--out <file>` (see the script's header).
 
 ## Runtime behaviour worth knowing
 - `?at=<ISO with offset>` simulates another moment (clock keeps running), e.g. `?at=2026-12-18T15:50:00%2B02:00`.
@@ -220,7 +230,7 @@ npm test                 # Vitest: zmanim (pinned to Bet Shemesh = MyZmanim valu
                          # rolling-list.test.ts: today → tomorrow at every time of day, Friday, Shabbat, Yom Tov, midnight;
                          # shul.test.ts: day rules, weekday ↔ Shabbat switch, tomorrow on both cards, overrides, stale
                          # picture, announcement order, English / Hebrew;
-                         # ohel-shmuel-updater.test.ts: headers / hash, validator, Gemini answer, English, and the whole script
+                         # ohel-shmuel-updater.test.ts: headers / hash, validator, Gemini answer, English, hiccup / outage, and the whole script
                          # end to end with a mocked network (key never logged, nothing written on failure)
 npm run build            # tsc --noEmit + vite build — must be zero errors
 npm run verify:browser   # Playwright (global install), ~1 min, parts side by side (one: VERIFY_ONLY=800x480:shul).

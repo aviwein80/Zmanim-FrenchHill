@@ -35,6 +35,12 @@ export function headersUnchanged(
   headers: { etag?: string | null; lastModified?: string | null },
 ): boolean;
 export function hashUnchanged(source: Partial<PictureSource> | null | undefined, sha256: string): boolean;
+export const ALERT_AFTER_MS: number;
+export function hiccup(
+  now: number,
+  state: { lastOk?: string; failedSince?: string } | null | undefined,
+  publishedAt: string | undefined,
+): { quiet: boolean; hours: number };
 export function buildPrompt(days: Days): string;
 export function buildGeminiRequest(imageBase64: string, days: Days, ultra?: boolean): any;
 export function parseGeminiResponse(res: unknown): any;

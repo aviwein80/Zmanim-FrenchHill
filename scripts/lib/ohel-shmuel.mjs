@@ -116,6 +116,32 @@ export function hashUnchanged(source, sha256) {
   return Boolean(source && source.sha256) && source?.sha256 === sha256;
 }
 
+// ---------------------------------------------------------------------------- hiccup or outage?
+
+const HOUR_MS = 3_600_000;
+/** Without a successful check for this long, a server that does not answer is worth an email. */
+export const ALERT_AFTER_MS = 6 * HOUR_MS;
+/** Something is published every day, so past this even a first failure is no hiccup (also when the run-to-run state got lost). */
+const ALWAYS_ALERT_MS = 30 * HOUR_MS;
+
+/**
+ * The shul's server or Gemini did not answer: pass over it quietly, or fail so that GitHub emails?
+ * Quiet until there was no successful check for 6 hours. GitHub itself can start no run for longer
+ * than that, so after such a gap the first failure is still quiet: only the next one shows that it
+ * was not a hiccup.
+ * @param {number} now
+ * @param {{ lastOk?: string, failedSince?: string } | null | undefined} state what earlier runs handed on
+ * @param {string | undefined} publishedAt `updatedAt` of the published file: a success as well
+ * @returns {{ quiet: boolean, hours: number }} hours since the last successful check
+ */
+export function hiccup(now, state, publishedAt) {
+  const time = (/** @type {string | undefined} */ v) => Date.parse(v ?? '') || 0;
+  const lastOk = Math.max(time(state?.lastOk), time(publishedAt));
+  const since = now - lastOk;
+  const failedBefore = time(state?.failedSince) > lastOk;
+  return { quiet: since < ALERT_AFTER_MS || (!failedBefore && since < ALWAYS_ALERT_MS), hours: since / HOUR_MS };
+}
+
 // ---------------------------------------------------------------------------- Gemini request
 
 const S = (/** @type {string} */ description, extra = {}) => ({ type: 'STRING', description, ...extra });

@@ -1,16 +1,17 @@
 name: Update Ohel Shmuel times
 
-# WHEN IT RUNS. Every half hour, on the hour and half hour, all day. The shul's screen is uploaded
-# every two hours at about :33 past the even hour (Israel winter time), so a new one is normally
-# picked up by the run on the next hour.
-# GitHub starts scheduled runs late, and now and then skips one, when it is busy.
+# WHEN IT RUNS. At :10 and :40 past every hour, all day. The shul's screen is uploaded every two
+# hours at about :33 (Israel winter time: after the even hours), so the :40 run is the one that sees
+# a new picture first; :00 and :30 are also GitHub's busiest minutes.
+# This is what we ask for. GitHub starts scheduled runs late and skips many: on 23-24 Dec 2026 only
+# 3 of about 35 ran. A run that is skipped is made up for by the next one.
 # To change the times, edit only the cron line below (UTC).
 #
 # BY HAND. Actions → Update Ohel Shmuel times → Run workflow. Tick "force" to read and publish the
 # picture again even if it did not change.
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '10,40 * * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -20,10 +21,17 @@ on:
 
 # Each run asks the shul's server whether its picture changed (a tiny request). A new upload is
 # compared without its clock; only a changed screen, or a new day, is read with Gemini Vision,
-# translated, validated, and published if it says something new. An upload that had nothing new is
-# remembered in the Actions cache, so that it is read once and not again every half hour. A bad
-# reading fails the run (GitHub emails the owner) and leaves the last good times live. Without the
-# GEMINI_API_KEY secret the run says so and stops, successfully.
+# translated, validated, and published if it says something new. Without the GEMINI_API_KEY secret
+# the run says so and stops, successfully.
+#
+# WHEN IT EMAILS. GitHub emails the owner when a run fails (red). The last good times stay live.
+#  - The shul's server or Gemini does not answer (down, busy, too slow): no email. The run is green
+#    with a "Skipped this time" warning, and the next one tries again. It fails only when no check
+#    has worked for 6 hours and this is not the first failure since then.
+#  - Anything that will not pass by itself (a bad reading, a refused key, a retired model): at once.
+#
+# The runs hand a small file on to each other in the Actions cache: when a check last worked, and an
+# upload that had nothing new, so that it is read once and not again on every run.
 
 permissions:
   contents: write # commit the new JSON to main
@@ -49,26 +57,26 @@ jobs:
 
       - run: npm ci
 
-      - name: Which upload was looked at last?
+      - name: What did the last run hand on?
         uses: actions/cache/restore@v5
         with:
-          path: .cache/ohel-shmuel-seen.json
-          key: ohel-shmuel-seen-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ohel-shmuel-seen-
+          path: .cache/ohel-shmuel-state.json
+          key: ohel-shmuel-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ohel-shmuel-state-
 
       - name: Check the picture; read and validate it if it changed
         id: read
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-        run: node scripts/update-ohel-shmuel.mjs --seen .cache/ohel-shmuel-seen.json ${{ inputs.force && '--force' || '' }}
+        run: node scripts/update-ohel-shmuel.mjs --state .cache/ohel-shmuel-state.json ${{ inputs.force && '--force' || '' }}
 
-      - name: Remember an upload that had nothing new
-        if: steps.read.outputs.seen == 'true'
+      - name: Hand it on to the next run
+        if: ${{ !cancelled() && steps.read.outputs.state == 'true' }} # also after a failure
         uses: actions/cache/save@v5
         with:
-          path: .cache/ohel-shmuel-seen.json
-          key: ohel-shmuel-seen-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cache/ohel-shmuel-state.json
+          key: ohel-shmuel-state-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Test and build with the new times
         if: steps.read.outputs.changed == 'true'

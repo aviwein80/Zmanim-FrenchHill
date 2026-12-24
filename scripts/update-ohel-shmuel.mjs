@@ -6,8 +6,9 @@
  *                                                  Gemini Vision, validate, write the JSON
  *     --check             do everything but never write
  *     --force             skip the "headers / picture / screen unchanged" shortcuts, and publish
- *     --seen <file>       remember here an upload that had nothing new, so the next runs do not
- *                         download it and ask Gemini about it again
+ *     --state <file>      what the runs hand on to each other: when a check last worked, and an
+ *                         upload that had nothing new, so that it is not read again. With it, a
+ *                         server that does not answer is passed over quietly for up to 6 hours
  *     --image <file>      use a local picture instead of the live one
  *     --from-json <file>  validate a Gemini-style extraction (no download, no API, never writes)
  *     --out <file>        read / write another JSON file instead of the published one (tests)
@@ -15,9 +16,12 @@
  * Environment: GEMINI_API_KEY (missing = skip quietly, exit 0), GEMINI_MODEL (optional).
  *
  * public/shuls/ohel-shmuel.json is replaced only by an extraction that passed every check in
- * scripts/lib/ohel-shmuel.mjs. Anything else (bad reading, API error, server down) writes nothing
- * and exits 1, so the last good times stay on the board and GitHub emails the owner.
- * In GitHub Actions it sets the step outputs `changed=true|false` and `seen=true|false` (--seen
+ * scripts/lib/ohel-shmuel.mjs. Anything else writes nothing, so the last good times stay on the board:
+ *  - the shul's server or Gemini unreachable, overloaded or too slow (after several tries): exit 0
+ *    with a warning in the run, and exit 1 only when no check has worked for 6 hours (hiccup());
+ *  - a bad reading, a refused key, a retired model …: exit 1 at once.
+ * Exit 1 fails the run and GitHub emails the owner.
+ * In GitHub Actions it sets the step outputs `changed=true|false` and `state=true|false` (--state
  * file written).
  */
 import { createHash } from 'node:crypto';
@@ -33,6 +37,7 @@ import {
   formatFile,
   hashUnchanged,
   headersUnchanged,
+  hiccup,
   israelDate,
   keepTranslations,
   nothingNew,
@@ -65,17 +70,30 @@ const opt = (name) => {
 
 const now = new Date();
 /** What the one-line run log reports. */
-const run = { etag: '-', lastModified: '-', picture: 'unchanged', gemini: 'no', changed: false, seen: false, result: '' };
+const run = { etag: '-', lastModified: '-', picture: 'unchanged', gemini: 'no', changed: false, result: '' };
+/** --state: handed on from run to run. `failedSince` = the first failure after `lastOk`. */
+const state = { file: '', lastOk: '', failedSince: '', seen: null };
+
+/** A check that worked, or one that did not. */
+function saveState(ok) {
+  if (!state.file || has('--check')) return false;
+  const at = now.toISOString();
+  const next = ok ? { lastOk: at } : { lastOk: state.lastOk, failedSince: state.failedSince || at };
+  mkdirSync(dirname(resolve(state.file)), { recursive: true });
+  writeFileSync(state.file, `${JSON.stringify({ ...next, seen: state.seen })}\n`);
+  return true;
+}
 
 /** One line per run in the Action log: when the shul really changes its screen can be read off it. */
-function finish(result, code = 0) {
+function finish(result, code = 0, ok = code === 0) {
   run.result = result;
   const israel = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' }).format(now);
   console.log(
     `[ohel-shmuel] ${now.toISOString().slice(0, 19)}Z (Israel ${israel}) | ETag ${run.etag} | Last-Modified ${run.lastModified}` +
       ` | picture ${run.picture} | Gemini called: ${run.gemini} | changed: ${run.changed ? 'yes' : 'no'} | ${run.result}`,
   );
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${run.changed}\nseen=${run.seen}\n`);
+  const saved = saveState(ok);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${run.changed}\nstate=${saved}\n`);
   process.exitCode = code;
 }
 
@@ -83,6 +101,17 @@ function fail(reasons) {
   console.error('✗ Ohel Shmuel times NOT updated (the last good times stay on the board):');
   for (const r of reasons) console.error(`  - ${r}`);
   finish('FAILED', 1);
+}
+
+/** The shul's server or Gemini did not answer: quiet while it can be a hiccup, else an alert. */
+function unanswered(reason) {
+  const { quiet, hours } = hiccup(now.getTime(), state, readJson(opt('--out') ?? OUT)?.updatedAt);
+  const last = `last successful check ${hours < 1000 ? `${hours.toFixed(1)} h ago` : 'unknown'}`;
+  // Without --state (someone runs it by hand) a failure is a failure.
+  if (!state.file || !quiet) return fail([reason, last]);
+  const text = `${reason}. The last good times stay on the board; ${last}; the next run tries again.`;
+  console.log(process.env.GITHUB_ACTIONS ? `::warning title=Skipped this time::${text.replace(/\s+/g, ' ')}` : `! ${text}`);
+  return finish('SKIPPED, no answer', 0, false);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -95,21 +124,24 @@ function readJson(file) {
   }
 }
 
-/** fetch with a timeout and a few tries for network errors, 429 and 5xx. The body is read inside the timeout. */
+/** No answer after every try: may be over in half an hour. All other errors need somebody to look. */
+class NoAnswer extends Error {}
+
+/** fetch with a timeout and a few tries for network errors, 408, 429 and 5xx. The body is read inside the timeout. */
 async function request(name, url, init, timeoutMs, waits, read) {
   const problems = [];
   for (let i = 0; i <= waits.length; i++) {
     if (i) await sleep(waits[i - 1] * (process.env.SHUL_TEST_NO_WAIT ? 0 : 1000));
     try {
       const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-      if (res.status !== 429 && res.status < 500) return { res, body: read ? await read(res) : null };
+      if (res.status !== 408 && res.status !== 429 && res.status < 500) return { res, body: read ? await read(res) : null };
       problems.push(`HTTP ${res.status}`);
     } catch (err) {
       problems.push(err?.name === 'TimeoutError' ? `no answer in ${timeoutMs / 1000} s` : err?.cause?.message || err?.message || 'request failed');
     }
     console.warn(`! ${name}, try ${i + 1} of ${waits.length + 1}: ${problems[i]}`);
   }
-  throw new Error(`${name} did not work after ${problems.length} tries (${problems.join('; ')})`);
+  throw new NoAnswer(`${name} did not work after ${problems.length} tries (${problems.join('; ')})`);
 }
 
 const headersOf = (res) => ({ etag: res.headers.get('etag') ?? '', lastModified: res.headers.get('last-modified') ?? '' });
@@ -199,14 +231,12 @@ async function main() {
    * The last upload that was looked at: the published one, or a later one that was compared with
    * it and had nothing new. Without the second, every run until the next upload would read it again.
    */
-  const seenFile = opt('--seen');
-  const seen = seenFile ? readJson(seenFile) : null;
+  state.file = opt('--state') ?? '';
+  const { lastOk = '', failedSince = '', seen = null } = (state.file && readJson(state.file)) || {};
+  Object.assign(state, { lastOk, failedSince, seen });
   const known = seen?.publishedSha256 && seen.publishedSha256 === prev?.source?.sha256 ? seen : prev?.source;
   const remember = (source) => {
-    if (!seenFile || !prev?.source?.sha256 || has('--check')) return;
-    mkdirSync(dirname(resolve(seenFile)), { recursive: true });
-    writeFileSync(seenFile, `${JSON.stringify({ ...source, publishedSha256: prev.source.sha256 })}\n`);
-    run.seen = true;
+    if (prev?.source?.sha256) state.seen = { ...source, publishedSha256: prev.source.sha256 };
   };
 
   const jsonFile = opt('--from-json');
@@ -289,4 +319,7 @@ async function main() {
   return finish(`wrote ${relative(ROOT, outFile)}: ${what}`);
 }
 
-main().catch((err) => fail([redact(err?.message || err, process.env.GEMINI_API_KEY || '\u0000')]));
+main().catch((err) => {
+  const reason = redact(err?.message || err, process.env.GEMINI_API_KEY || '\u0000');
+  return err instanceof NoAnswer ? unanswered(reason) : fail([reason]);
+});

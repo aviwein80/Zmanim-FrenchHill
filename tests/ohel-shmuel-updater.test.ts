@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  ALERT_AFTER_MS,
   DEFAULT_MODEL,
   EXTRACTION_SCHEMA,
   buildFile,
@@ -18,6 +19,7 @@ import {
   formatFile,
   hashUnchanged,
   headersUnchanged,
+  hiccup,
   isDate,
   israelDate,
   keepTranslations,
@@ -96,6 +98,39 @@ describe('has the screen changed, apart from its clock?', () => {
     expect(screenUnchanged(src, { screen, lastModified: '2026-12-22T22:33:28Z' })).toBe(false); // 00:33 in Israel
     expect(fingerprint(Buffer.from('not a picture'))).toEqual({ screen: '', panel: '' });
     expect(screenUnchanged({ ...src, screen: '' }, { screen: '', lastModified: source.lastModified })).toBe(false);
+  });
+});
+
+describe('a server that does not answer: hiccup or outage?', () => {
+  const NOW = Date.parse('2026-12-24T12:00:00Z');
+  const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+  const quiet = (state: { lastOk?: string; failedSince?: string } | null, published = ago(20)) => hiccup(NOW, state, published).quiet;
+
+  it('quiet until no check has worked for 6 hours, however many failed', () => {
+    expect(ALERT_AFTER_MS).toBe(6 * 3_600_000);
+    expect(quiet({ lastOk: ago(0.5) })).toBe(true);
+    expect(quiet({ lastOk: ago(5.9), failedSince: ago(5.4) })).toBe(true);
+    expect(quiet({ lastOk: ago(6), failedSince: ago(5.5) })).toBe(false);
+    expect(quiet({ lastOk: ago(12), failedSince: ago(11) })).toBe(false);
+    expect(hiccup(NOW, { lastOk: ago(12) }, ago(20)).hours).toBe(12);
+  });
+
+  it('GitHub started nothing for 6 hours: the first failure after that is quiet, the second is not', () => {
+    // 23 Dec 2026: worked at 12:58, next run at 19:25 UTC, Gemini busy.
+    expect(hiccup(Date.parse('2026-12-23T19:26:10Z'), { lastOk: '2026-12-23T12:58:59Z' }, '2026-12-23T12:51:09Z')).toMatchObject({ quiet: true });
+    expect(hiccup(Date.parse('2026-12-23T19:40:10Z'), { lastOk: '2026-12-23T12:58:59Z', failedSince: '2026-12-23T19:26:10Z' }, '2026-12-23T12:51:09Z')).toMatchObject({ quiet: false });
+  });
+
+  it('a publication is a success too; an older failure no longer counts', () => {
+    expect(quiet({ lastOk: ago(30), failedSince: ago(29) }, ago(2))).toBe(true);
+    expect(quiet({ lastOk: ago(30), failedSince: ago(29) }, ago(7))).toBe(true);
+  });
+
+  it('without the state of earlier runs an outage still comes out, within 30 hours', () => {
+    expect(quiet(null, ago(20))).toBe(true);
+    expect(quiet(null, ago(30))).toBe(false);
+    expect(hiccup(NOW, null, undefined).quiet).toBe(false);
+    expect(quiet({ lastOk: 'nonsense' }, ago(31))).toBe(false);
   });
 });
 
@@ -466,29 +501,33 @@ describe('update script, end to end', () => {
     expect(readFileSync(out, 'utf8')).toBe(before);
   });
 
-  it('…and with --seen not read again either, until the next upload or a new publication', async () => {
-    const seen = join(tmp, 'cache', 'seen.json');
+  it('…and with --state not read again either, until the next upload or a new publication', async () => {
+    const state = join(tmp, 'cache', 'state.json');
     const other = (f: ReturnType<typeof expected>) => {
       older(f);
       f.source = { ...f.source, screen: 'd'.repeat(64), panel: REAL.panel, panelSince: '2026-12-22', lastModified: '2026-12-22T08:33:27Z' };
     };
     publish(other);
-    const first = await start(['--seen', seen], { GEMINI_API_KEY: KEY });
+    const first = await start(['--state', state], { GEMINI_API_KEY: KEY });
     expect(first.log).toMatch(/Gemini called: yes \| changed: no/);
-    expect(JSON.parse(readFileSync(seen, 'utf8'))).toMatchObject({ etag: source.etag, lastModified: source.lastModified, ...REAL, publishedSha256: '0'.repeat(64) });
+    const upload = { etag: source.etag, lastModified: source.lastModified, ...REAL, publishedSha256: '0'.repeat(64) };
+    expect(JSON.parse(readFileSync(state, 'utf8')).seen).toMatchObject(upload);
     // Half an hour later: the same upload costs one HEAD.
-    const second = await start(['--seen', seen], { GEMINI_API_KEY: KEY });
+    const second = await start(['--state', state], { GEMINI_API_KEY: KEY });
     expect(second.log).toMatch(/requests: HEAD picture$/m);
+    // …and it is still remembered after that run, and after one without an answer.
+    await start(['--state', state], { GEMINI_API_KEY: KEY, MOCK_DOWN: '1' });
+    expect(JSON.parse(readFileSync(state, 'utf8')).seen).toMatchObject(upload);
     // Another file was published since: what was compared with the old one no longer counts.
     publish((f) => {
       other(f);
       f.source.sha256 = '1'.repeat(64);
     });
-    expect((await start(['--seen', seen], { GEMINI_API_KEY: KEY })).log).toMatch(/Gemini called: yes/);
+    expect((await start(['--state', state], { GEMINI_API_KEY: KEY })).log).toMatch(/Gemini called: yes/);
     // --force reads and publishes whatever was seen.
-    const forced = await start(['--seen', seen, '--force'], { GEMINI_API_KEY: KEY });
+    const forced = await start(['--state', state, '--force'], { GEMINI_API_KEY: KEY });
     expect(forced).toMatchObject({ code: 0, output: 'changed=true' });
-    rmSync(seen);
+    rmSync(state);
   });
 
   it('a published file from before the translations gets them with the next reading', async () => {
@@ -526,6 +565,86 @@ describe('update script, end to end', () => {
     const bad = await start([], { GEMINI_API_KEY: KEY, MOCK_BUSY: '9' });
     expect(bad).toMatchObject({ code: 1, output: 'changed=false' });
     expect(bad.log).toMatch(/did not work after 4 tries \(HTTP 503; HTTP 503; HTTP 503; HTTP 503\)/);
+  });
+
+  describe('no answer from the shul’s server or from Gemini', () => {
+    const file = () => join(tmp, 'state.json');
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const handOver = (s: object) => writeFileSync(file(), JSON.stringify(s));
+    const state = () => JSON.parse(readFileSync(file(), 'utf8'));
+    const DOWN = { MOCK_DOWN: '1' };
+    /** As on 23 Dec 2026, 19:25 UTC. */
+    const BUSY = { GEMINI_API_KEY: KEY, MOCK_SLOW: '2', MOCK_BUSY: '9' };
+    const run = async (env: Record<string, string>) => {
+      publish((f) => {
+        older(f);
+        f.updatedAt = ago(20);
+      });
+      const before = readFileSync(out, 'utf8');
+      const r = await start(['--state', file()], { GITHUB_ACTIONS: 'true', ...env });
+      expect(readFileSync(out, 'utf8')).toBe(before);
+      expect(r.output).toBe('changed=false');
+      expect(r.log).not.toContain(KEY);
+      return r;
+    };
+
+    it('a hiccup: a warning, no failure, and the failure is noted for the next run', async () => {
+      for (const [env, why] of [
+        [DOWN, /::warning title=Skipped this time::picture download did not work after 3 tries \(Connect Timeout Error.*last successful check 1\.0 h ago/],
+        [BUSY, /::warning title=Skipped this time::Gemini \(gemini-3\.8-flash\) did not work after 4 tries \(no answer in 120 s; no answer in 120 s; HTTP 503; HTTP 503\)/],
+      ] as [Record<string, string>, RegExp][]) {
+        handOver({ lastOk: ago(1) });
+        const r = await run(env);
+        expect(r.code).toBe(0);
+        expect(r.log).toMatch(why);
+        expect(r.log).toMatch(/changed: no \| SKIPPED, no answer$/m);
+        expect(Date.now() - Date.parse(state().failedSince)).toBeLessThan(60_000);
+        expect(Date.now() - Date.parse(state().lastOk)).toBeGreaterThan(3_000_000);
+      }
+    });
+
+    it('6 hours of it: the run fails, whichever of the two it was', async () => {
+      for (const env of [DOWN, BUSY]) {
+        const outage = { lastOk: ago(6.1), failedSince: ago(5.6) };
+        handOver(outage);
+        const r = await run(env);
+        expect(r.code).toBe(1);
+        expect(r.log).toMatch(/✗ Ohel Shmuel times NOT updated[\s\S]*did not work after[\s\S]*last successful check 6\.1 h ago/);
+        expect(state()).toMatchObject(outage); // the outage goes on, and so does the alert
+      }
+    });
+
+    it('6½ hours without any run, then a busy Gemini: quiet once, not twice', async () => {
+      handOver({ lastOk: ago(6.45) });
+      expect((await run(BUSY)).code).toBe(0);
+      expect((await run(BUSY)).code).toBe(1);
+    });
+
+    it('a check that works ends the outage, also when there was nothing new', async () => {
+      handOver({ lastOk: ago(9), failedSince: ago(8) });
+      publish();
+      const r = await start(['--state', file()], { GEMINI_API_KEY: KEY });
+      expect(r).toMatchObject({ code: 0 });
+      expect(Date.now() - Date.parse(state().lastOk)).toBeLessThan(60_000);
+      expect(state().failedSince).toBeUndefined();
+      expect((await run(DOWN)).code).toBe(0);
+    });
+
+    it('what does not pass by itself still fails at once: bad reading, refused key, retired model', async () => {
+      const cases: Record<string, string>[] = [{ MOCK_ANSWER: 'bad.extraction.json' }, { MOCK_GEMINI: '403' }, { MOCK_GEMINI: '404' }];
+      for (const env of cases) {
+        handOver({ lastOk: ago(1) });
+        const r = await run({ GEMINI_API_KEY: KEY, ...env });
+        expect(r.code).toBe(1);
+        expect(r.log).not.toContain('Skipped');
+      }
+    });
+
+    it('the first run ever, or a lost state file, is quiet as well', async () => {
+      rmSync(file(), { force: true });
+      expect((await run(DOWN)).code).toBe(0);
+      expect(state()).toMatchObject({ failedSince: expect.any(String) });
+    });
   });
 
   it('changed picture without a key: skipped, still a success', async () => {

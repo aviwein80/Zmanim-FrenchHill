@@ -5,8 +5,8 @@
   "hebrewName": "אהל שמואל",
   "city": "French Hill, Jerusalem",
   "sourceUrl": "https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg",
-  "source": { "etag": "\"5a26e2ea5f93dd1:0\"", "lastModified": "2026-12-24T04:33:26Z", "sha256": "208d33584212d86bf960846e3704dbc54f4d4ffa0e2110385219b6d65586f69d", "screen": "14baab01b5e71bc3aefeb96a2e8b2ee44eb120c951abfbdfb3ed615b9b058f9d", "panel": "1326a031abd75edde11bd3a74eda9bc9f2da2e6ea629acd3ba91446115aa6630", "panelSince": "2026-12-23", "clockOnScreen": "06:33:23" },
-  "updatedAt": "2026-12-24T04:38:35Z",
+  "source": { "etag": "\"d29b88fea694dd1:0\"", "lastModified": "2026-12-25T19:34:44Z", "sha256": "55c95fcbbd53984f4b463d23acab4bdddde89594c63fa091712a75fa59b04e54", "screen": "d98f84299df7b2e4d6a2a025deec3b1f8ebea90f3dbce6e43e42f2f3eb6171a1", "panel": "e664da2f6a735fa15dabc8c0dc2188b9a06e41c1188cfbb1a70aa98a274eb8c8", "panelSince": "2026-12-25", "clockOnScreen": "21:34:42" },
+  "updatedAt": "2026-12-25T20:52:19Z",
   "extractedBy": "gemini-3.8-flash",
   "location": { "lat": 31.805, "lon": 35.24, "tzid": "Asia/Jerusalem", "il": true },
   "weekday": [
@@ -21,9 +21,8 @@
     { "id": "wd-shacharit-0850", "role": "shacharit", "time": "08:50", "he": "מניין תשיעי", "room": "במקלט", "days": "fri" },
     { "id": "wd-shacharit-0910", "role": "shacharit", "time": "09:10", "he": "מניין עשירי", "room": "בהיכל", "days": "daily" },
     { "id": "wd-shacharit-0930", "role": "shacharit", "time": "09:30", "he": "מניין אחד-עשר", "room": "במבואה", "days": "fri" },
-    { "id": "wd-mincha-gedola-1300", "role": "minchaGedola", "time": "13:00", "he": "מנחה גדולה", "room": "בהיכל", "days": "sun-thu" },
-    { "id": "wd-mincha-gedola-1315", "role": "minchaGedola", "time": "13:15", "he": "מנחה גדולה", "room": "בסוכה", "days": "sun-thu" },
-    { "id": "wd-mincha-1626", "role": "mincha", "time": "16:26", "he": "מנחה מניין ראשון", "room": "בהיכל", "days": "daily" },
+    { "id": "wd-mincha-gedola-1210", "role": "minchaGedola", "time": "12:10", "he": "מנחה גדולה א׳", "room": "בסוכה", "days": "daily" },
+    { "id": "wd-mincha-gedola-1230", "role": "minchaGedola", "time": "12:30", "he": "מנחה גדולה ב׳", "room": "בסוכה", "days": "daily" },
     { "id": "wd-maariv-1706", "role": "maariv", "time": "17:06", "he": "מניין ראשון", "room": "בהיכל", "days": "daily" },
     { "id": "wd-maariv-1805", "role": "maariv", "time": "18:05", "he": "מניין שני", "room": "בהיכל", "days": "daily" },
     { "id": "wd-maariv-1930", "role": "maariv", "time": "19:30", "he": "מניין שלישי", "room": "בהיכל", "days": "daily" },
@@ -62,12 +61,13 @@
     ]
   },
   "announcements": [
-    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב. הדף היומי", "en": "The Rav, Daf Yomi", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
+    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב. הדף היומי", "en": "Daf Yomi with the Rav", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
     { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Rav Uriel Schlanger, Masechet Bava Batra", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
     { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Rav Uriel Schlanger, Masechet Pesachim", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
-    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים ובימי ראשון", "en": "Rav Uriel Schlanger, Masechet Pesachim, Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
-    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" },
-    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
+    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים ובימי ראשון", "en": "Rav Uriel Schlanger, Masechet Pesachim on Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אריה ליפקה, להולדת הבת ני״ו", "en": "Mazal Tov to R' Aryeh Lipka and family on the birth of their daughter" },
+    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" },
+    { "id": "a7", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ גבריאל רוזן, להולדת הבן ני״ו", "en": "Mazal Tov to R' Gavriel Rosen and family on the birth of their son" }
   ],
   "overrides": []
 }

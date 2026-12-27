@@ -43,6 +43,7 @@ import {
   hiccup,
   israelDate,
   keepAnnouncements,
+  keepLists,
   keepTranslations,
   nothingNew,
   parseGeminiResponse,
@@ -51,7 +52,7 @@ import {
   screenUnchanged,
   validateFile,
 } from './lib/ohel-shmuel.mjs';
-import { fingerprint, onlyColourMoved } from './lib/screen-fingerprint.mjs';
+import { fingerprint, onlyColourMoved, sameLists } from './lib/screen-fingerprint.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'shuls', 'ohel-shmuel.json');
@@ -330,7 +331,11 @@ async function main() {
 
   run.gemini = 'yes';
   const { raw, model } = await askGemini(image, { pictureDate, panelSince }, key);
-  const file = keepTranslations(keepAnnouncements(buildFile(raw, { source, now, extractedBy: model }), prev, force), prev);
+  const file = buildFile(raw, { source, now, extractedBy: model });
+  // What did not change on the screen keeps the words of the better model.
+  keepLists(file, prev, sameLists(asRead, { lists }), force);
+  keepAnnouncements(file, prev, force);
+  keepTranslations(file, prev);
   const errors = validateFile(file, prev);
   if (errors.length) {
     console.error('Extraction as returned by Gemini:', JSON.stringify(raw));

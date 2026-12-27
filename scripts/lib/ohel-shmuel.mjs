@@ -246,7 +246,7 @@ The screen has three parts to read:
 2. LEFT column, "זמני תפילות שבת" (Shabbat list).
    - header: the full header line. parsha: only the parsha name. candleLighting: כניסת השבת. tzeit: צאת השבת.
    - entries, top to bottom: the "תפילת מנחה" printed under candle lighting = "erevMincha"; שחרית lines = "shacharit"; "מנחה גדולה" = "minchaGedola"; other מנחה lines = "mincha"; ערבית lines = "maariv"; any other timed activity (e.g. אבות ובנים) = "other". "מנחה וס. שלישית" is short for סעודה שלישית: with ס.
-   - Labels such as אשכנז, חב״ד, חסידי go in note, places such as בסוכה, במקלט, בהיכל go in room. If a line has both, fill both.
+   - Labels such as אשכנז, חב״ד, חסידי go in note, places such as בסוכה, במקלט, בהיכל go in room. If a line has both, fill both. he is only the Hebrew name without them; the English next to it ("Mincha #2") is not read, nor its number.
    - notes: the remaining lines (e.g. the סוף זמן ק״ש line, "שעה לאחר צאת השבת"), without emoji and exclamation marks. Two hearts after "נא שימו" stand for the word "לב", in that place: "נא שימו לב סוף זמן ק״ש גר״א: …".
 
 3. MIDDLE panel, "הודעות" (announcements). Read every line; this part matters most.
@@ -430,6 +430,8 @@ function buildEntries(list, raw) {
     const out = { id, role, time, he: cleanText(e?.he) };
     const room = cleanRoom(e?.room);
     const note = cleanRoom(e?.note);
+    // "מניין רביעי חב״ד" with the note "חב״ד": the board would print it twice.
+    if (note && out.he.endsWith(` ${note}`)) out.he = out.he.slice(0, -note.length).trim();
     if (room) out.room = room;
     if (note) out.note = note;
     if (list === 'weekday') out.days = e?.days ?? 'daily';
@@ -513,25 +515,47 @@ const readerRank = (model) => {
 };
 
 /**
+ * Do the words that `by` read stay, when `now` has read the same pixels again?
+ * @param {string | undefined} by @param {string | undefined} now
+ * @param {boolean} again --force asks for a new reading: only a better model's words stay
+ */
+const wordsStay = (by, now, again) => (again ? readerRank(by) < readerRank(now) : readerRank(by) <= readerRank(now));
+
+/**
  * The announcements panel is pixel for pixel the published one (`source.panel`): what it says cannot
  * have changed, so the published words stay, unless a better model has read them now. (27 Dec 2026: a
  * fallback model read a name wrong that the first model had had right the evening before.) Only the
  * day is taken from the new reading: a notice that names no day is for each new day it stays up.
  * `source.panelBy` keeps the name of the model whose words they are.
- * @param {any} file @param {any} prev
- * @param {boolean} [again] --force asks for a new reading: only a better model's words stay
+ * @param {any} file @param {any} prev @param {boolean} [again] --force
  */
 export function keepAnnouncements(file, prev, again = false) {
   const [was, is] = [prev?.announcements, file.announcements];
   const by = prev?.source?.panelBy ?? prev?.extractedBy;
-  const better = readerRank(by) - readerRank(file.extractedBy);
-  if (!file.source.panel || file.source.panel !== prev?.source?.panel || (again ? better >= 0 : better > 0)) return file;
+  if (!file.source.panel || file.source.panel !== prev?.source?.panel || !wordsStay(by, file.extractedBy, again)) return file;
   if (!Array.isArray(is) || is.length !== was?.length || !is.every((a, i) => a.kind === was[i].kind && a.time === was[i].time)) return file;
   file.announcements = is.map((a, i) => {
     const { effectiveDate: _, ...words } = was[i];
     return { ...words, id: a.id, ...(a.effectiveDate ? { effectiveDate: a.effectiveDate } : {}) };
   });
   file.source.panelBy = by;
+  return file;
+}
+
+/**
+ * The same for the two lists. `same` = they show the published text (sameLists() on the pictures).
+ * (27 Dec 2026: the same Shabbat list came back as "מנחה 2" and "חב״ד · חב״ד".) A reading with another
+ * line or time in it is not a matter of words and is published. `source.listsBy` = whose words they are.
+ * @param {any} file @param {any} prev @param {boolean} same @param {boolean} [again] --force
+ */
+export function keepLists(file, prev, same, again = false) {
+  const by = prev?.source?.listsBy ?? prev?.extractedBy;
+  const times = (/** @type {any} */ f) =>
+    JSON.stringify([f?.weekday, f?.shabbat?.entries].map((l) => l?.map((/** @type {any} */ e) => [e.id, e.days])).concat(f?.shabbat?.candleLighting, f?.shabbat?.tzeit));
+  if (!same || !wordsStay(by, file.extractedBy, again) || times(file) !== times(prev)) return file;
+  file.weekday = prev.weekday;
+  file.shabbat = prev.shabbat;
+  file.source.listsBy = by;
   return file;
 }
 

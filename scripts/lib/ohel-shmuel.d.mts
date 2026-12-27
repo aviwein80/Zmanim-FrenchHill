@@ -20,6 +20,8 @@ export interface PictureSource {
   panelSince?: string;
   /** The model whose reading of the panel is published, when it is not `extractedBy` */
   panelBy?: string;
+  /** The same for the two lists */
+  listsBy?: string;
   clockOnScreen?: string;
 }
 
@@ -52,6 +54,7 @@ export function cleanTime(v: unknown): string;
 export function sameTimes(he: string, en: string, time?: string): boolean;
 export function cleanEnglish(v: unknown, he: string, max: number, time?: string): string;
 export function keepAnnouncements(file: any, prev: any, again?: boolean): any;
+export function keepLists(file: any, prev: any, same: boolean, again?: boolean): any;
 export function keepTranslations(file: any, prev: any): any;
 export function entryId(list: 'weekday' | 'shabbat', role: string, time: string): string;
 export function buildFile(raw: unknown, meta: { source: PictureSource; now: Date; extractedBy: string }): any;

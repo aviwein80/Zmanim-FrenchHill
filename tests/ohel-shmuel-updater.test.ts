@@ -24,6 +24,7 @@ import {
   isDate,
   israelDate,
   keepAnnouncements,
+  keepLists,
   keepTranslations,
   nothingNew,
   parseGeminiResponse,
@@ -32,7 +33,7 @@ import {
   screenUnchanged,
   validateFile,
 } from '../scripts/lib/ohel-shmuel.mjs';
-import { decodeJpeg, fingerprint, fingerprintPixels, onlyColourMoved } from '../scripts/lib/screen-fingerprint.mjs';
+import { IGNORED, decodeJpeg, fingerprint, fingerprintPixels, onlyColourMoved } from '../scripts/lib/screen-fingerprint.mjs';
 
 const DIR = 'tests/fixtures/ohel-shmuel';
 const read = (name: string) => JSON.parse(readFileSync(`${DIR}/${name}`, 'utf8'));
@@ -121,6 +122,14 @@ describe('the red line of the next minyan', () => {
     expect(fingerprintPixels(later).screen).not.toBe(fingerprintPixels(noon).screen);
     expect(same(noon, later)).toBe(true);
     expect(same(later, noon)).toBe(true);
+  });
+
+  it('…also when the "זמני היום" scroll touches the top edge of its box (27 Dec 2026, 9:02 and 11:02)', () => {
+    const [nine, eleven] = ['0902', '1102'].map((t) => fingerprint(readFileSync(`${DIR}/2026-12-27-${t}.jpg`)));
+    expect(eleven.screen).not.toBe(nine.screen);
+    expect(onlyColourMoved(nine, eleven)).toBe(true);
+    // JPEG colour lives in blocks of 16 px: a box that cuts through one lets the movement inside leak out.
+    for (const [name, box] of Object.entries(IGNORED)) expect([name, box.filter((v) => v % 16)]).toEqual([name, []]);
   });
 
   it('one minute on one line is a change, whether or not the red moved as well', () => {
@@ -358,6 +367,41 @@ describe('English next to the Hebrew', () => {
   it('…but the day comes from the new reading: a notice that names none is for each day it stays up', () => {
     const alert = (day: string) => ({ extractedBy: DEFAULT_MODEL, source: { panel: 'a' }, announcements: [{ id: 'a1', kind: 'alert', he: 'אין מניין', en: 'No minyan', effectiveDate: day }] });
     expect(keepAnnouncements(alert('2026-12-24'), alert('2026-12-23')).announcements[0]).toEqual({ id: 'a1', kind: 'alert', he: 'אין מניין', en: 'No minyan', effectiveDate: '2026-12-24' });
+  });
+
+  it('the same lists: another wording of a line does not replace the published one, another time does', () => {
+    const [best, second, third] = [DEFAULT_MODEL, ...FALLBACK_MODELS];
+    const read = (extractedBy: string, patch: (f: any) => void = () => undefined) => {
+      const f = Object.assign(expected(), { extractedBy });
+      patch(f);
+      return f;
+    };
+    const sloppy = (f: any) => {
+      f.shabbat.entries[5].he += ' 2';
+      f.weekday[0].room = 'בהיכל';
+      f.shabbat.notes.pop();
+    };
+    const lists = (f: any) => [f.weekday, f.shabbat];
+    const kept = keepLists(read(third, sloppy), read(second), true);
+    expect(lists(kept)).toEqual(lists(expected()));
+    expect([kept.source.listsBy, kept.extractedBy]).toEqual([second, third]);
+    expect(validateFile(kept)).toEqual([]);
+    expect(lists(keepLists(read(third, sloppy), read(third), true))).toEqual(lists(expected()));
+    // A better model, --force, other pixels, or nothing to compare with: the new reading.
+    expect(lists(keepLists(read(best), read(third, sloppy), true))).toEqual(lists(expected()));
+    for (const [prev, same, again] of [[read(third), true, true], [read(best), false, false], [null, true, false]] as const) {
+      expect(lists(keepLists(read(third, sloppy), prev, same, again))).toEqual(lists(read(third, sloppy)));
+    }
+    const moved = read(third, (f) => (f.shabbat.tzeit = '17:59'));
+    expect(keepLists(moved, read(best), true).shabbat.tzeit).toBe('17:59');
+  });
+
+  it('a label the model left in the name as well is not printed twice', () => {
+    const x = extraction();
+    const e = x.shabbat.entries.find((e: any) => e.note === 'חב״ד');
+    const he = e.he;
+    e.he = `${he} חב״ד`;
+    expect(build(x).shabbat.entries.find((e: any) => e.note === 'חב״ד').he).toBe(he);
   });
 
   it('another wording of the same Hebrew is no news; the first translation is', () => {
@@ -732,6 +776,18 @@ describe('update script, end to end', () => {
       // Remembered: the next run asks only for the headers. And back to 12:33: compared with what was read, still the same.
       expect((await start(['--state', file()], LATER)).log).toMatch(/requests: HEAD picture$/m);
       expect((await start(['--state', file()], NOON)).log).toMatch(/requests: HEAD picture, GET picture$/m);
+    });
+
+    it('read on a new day by a fallback in other words: the published lines stay', async () => {
+      await morning();
+      const f = JSON.parse(readFileSync(out, 'utf8'));
+      f.source.lastModified = '2026-12-22T21:33:27Z';
+      f.shabbat.entries[1].he = 'מניין ראשון, כפי שנקרא קודם';
+      writeFileSync(out, formatFile(f));
+      expect(await start(['--state', file()], { ...LATER, MOCK_BUSY: '2' })).toMatchObject({ code: 0, output: 'changed=true' });
+      const now = JSON.parse(readFileSync(out, 'utf8'));
+      expect(now.shabbat).toEqual(f.shabbat);
+      expect([now.extractedBy, now.source.listsBy, now.source.lastModified]).toEqual([FALLBACK_MODELS[0], DEFAULT_MODEL, '2026-12-23T12:33:26Z']);
     });
 
     it('but it is read on a new day, without the state file, and with --force', async () => {

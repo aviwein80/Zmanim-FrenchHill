@@ -22,13 +22,17 @@ import jpeg from 'jpeg-js';
 const WIDTH = 1920;
 const HEIGHT = 1080;
 
-/** [left, top, right, bottom], on 8 px JPEG blocks with some room around the moving part. */
-const IGNORED = {
-  clock: [616, 40, 816, 104],
-  date: [1096, 40, 1224, 112], // a new date is handled by the picture's own day
+/**
+ * [left, top, right, bottom], with some room around the moving part and always on multiples of 16: the
+ * picture keeps its colour in blocks of 16 px, so what moves inside a block changes all of it. (27 Dec
+ * 2026: "זמני היום" began at 776, and a line that scrolled past its top edge leaked out by 8 px.)
+ */
+export const IGNORED = {
+  clock: [608, 32, 816, 112],
+  date: [1088, 32, 1232, 112], // a new date is handled by the picture's own day
   members: [592, 704, 944, 944], // "חברי ביה״כ", a scrolling list of names
   avot: [976, 736, 1328, 944], // "אבות ובנים": donations and dedications; the reader is told to skip it too
-  zmanim: [1496, 776, 1872, 944], // "זמני היום": the board computes its own
+  zmanim: [1488, 768, 1872, 944], // "זמני היום": the board computes its own
 };
 /** The "הודעות" panel. */
 const ANNOUNCEMENTS = [592, 176, 1328, 624];
@@ -63,11 +67,11 @@ function listMap(p) {
 }
 
 /**
- * The same screen, except that lines of the lists changed colour?
- * @param {{ rest?: string, lists?: string } | null | undefined} a @param {{ rest?: string, lists?: string }} b
+ * The same text in the two lists, whatever its colour?
+ * @param {{ lists?: string } | null | undefined} a @param {{ lists?: string }} b
  */
-export function onlyColourMoved(a, b) {
-  if (!a?.rest || a.rest !== b.rest || !a.lists || !b.lists) return false;
+export function sameLists(a, b) {
+  if (!a?.lists || !b.lists) return false;
   if (a.lists === b.lists) return true;
   try {
     const x = inflateRawSync(Buffer.from(a.lists, 'base64'));
@@ -78,6 +82,12 @@ export function onlyColourMoved(a, b) {
     return false; // a damaged map: read the picture again
   }
 }
+
+/**
+ * The same screen, except that lines of the lists changed colour?
+ * @param {{ rest?: string, lists?: string } | null | undefined} a @param {{ rest?: string, lists?: string }} b
+ */
+export const onlyColourMoved = (a, b) => Boolean(a?.rest) && a?.rest === b.rest && sameLists(a, b);
 
 /**
  * `screen`: everything that matters; `panel`: the announcements panel alone; `rest`: everything

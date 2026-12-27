@@ -179,6 +179,7 @@ What a run does:
 2. Download; same `sha256`, or same **screen** on the same Israel day → stop. `scripts/lib/screen-fingerprint.mjs` decodes the JPEG
    (`jpeg-js`, pure JS, dev dependency) and hashes the pixels without the parts that move by themselves: clock, date, the
    scrolling names, the "זמני היום" and "אבות ובנים" boxes. Everything else counts, also what we do not read.
+   These boxes must sit on multiples of 16 px (JPEG's colour blocks), or what moves inside leaks out (27 Dec 2026: "זמני היום").
    **The red line.** The next minyan is red instead of blue, and by day it moves with every upload; JPEG smears colour, so the line is
    not pixel-exact in the other colour. So the two lists are compared colour-blind (`onlyColourMoved`): the green channel, where blue,
    red and black ink are all dark, as ink / paper / in between per pixel; any pixel that is ink in one and paper in the other = changed.
@@ -196,6 +197,7 @@ What a run does:
    2 of 3, misread names and rooms, and still passed validation: do not use it.
    A fallback can still misread a letter (27 Dec 2026: a name in a mazal tov). So while the announcements panel is pixel-identical
    (`source.panel`), the published words stay unless a better model reads them (`keepAnnouncements`, `source.panelBy`).
+   The same for the two lists while they show the same text and the new reading has the same times (`keepLists`, `source.listsBy`).
    The rules for the English (shul words, names, rooms, no "today" / "tomorrow" because the board prints the date) are in
    `buildPrompt()`. `cleanEnglish()` drops a translation that is missing, has Hebrew letters in it, or names **other times than the
    Hebrew** (`sameTimes`): that never fails a run, the board shows the Hebrew. If it was published in English before (same Hebrew,
@@ -268,7 +270,7 @@ npm run verify:browser   # Playwright (global install), ~1 min, parts side by si
                          #    photo live / cached / offline / 30 s, missing + broken JSON
                          #  update = a second deploy reaches a running board; other boards' caches untouched
 ```
-Fixtures: `tests/fixtures/ohel-shmuel/` (two real pictures a day apart and a third two hours later, where only the red line moved; the first one's extraction and expected JSON, a day with
+Fixtures: `tests/fixtures/ohel-shmuel/` (two real pictures a day apart and a third two hours later, where only the red line moved; a pair of 27 Dec, where a scrolling box touched its edge as well; the first one's extraction and expected JSON, a day with
 changes, an evening notice about tomorrow, a bad extraction). Tests never depend on the content of the live JSON, because the updater runs them before it publishes.
 
 ## Deploy

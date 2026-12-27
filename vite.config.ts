@@ -66,5 +66,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    // The updater's tests start its script several times each; a slow GitHub machine must not stop a publication.
+    testTimeout: 30_000,
   },
 });

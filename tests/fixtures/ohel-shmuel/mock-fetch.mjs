@@ -1,16 +1,18 @@
 // Replaces the network for tests/ohel-shmuel-updater.test.ts (node --import): the shul's picture
 // server (MOCK_PICTURE, default 22 Dec 2026; MOCK_DOWN: no connection) and the Gemini endpoint (the
-// first MOCK_SLOW calls time out, the next MOCK_BUSY get a 503). Prints what was requested.
+// first MOCK_SLOW calls time out, the next MOCK_BUSY get a 503; MOCK_MISSING: a model that does not
+// exist). Prints what was requested.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
-const { MOCK_HEAD, MOCK_GEMINI, MOCK_BUSY = '0', MOCK_SLOW = '0', MOCK_DOWN, MOCK_PICTURE = '2026-12-22.jpg', MOCK_ANSWER = '2026-12-22.extraction.json' } = process.env;
-const headers =
-  MOCK_PICTURE === '2026-12-23.jpg'
-    ? { etag: '"e8f4f8bc992dd1:0"', 'last-modified': 'Wed, 23 Dec 2026 10:33:27 GMT' }
-    : { etag: '"29d1a9e1ff91dd1:0"', 'last-modified': 'Tue, 22 Dec 2026 10:33:27 GMT' };
+const { MOCK_HEAD, MOCK_GEMINI, MOCK_BUSY = '0', MOCK_SLOW = '0', MOCK_DOWN, MOCK_MISSING, MOCK_PICTURE = '2026-12-22.jpg', MOCK_ANSWER = '2026-12-22.extraction.json' } = process.env;
+const headers = {
+  '2026-12-22.jpg': { etag: '"29d1a9e1ff91dd1:0"', 'last-modified': 'Tue, 22 Dec 2026 10:33:27 GMT' },
+  '2026-12-23.jpg': { etag: '"e8f4f8bc992dd1:0"', 'last-modified': 'Wed, 23 Dec 2026 10:33:27 GMT' },
+  '2026-12-23-1433.jpg': { etag: '"bc844cfd992dd1:0"', 'last-modified': 'Wed, 23 Dec 2026 12:33:26 GMT' },
+}[MOCK_PICTURE];
 let busy = Number(MOCK_BUSY);
 let slow = Number(MOCK_SLOW);
 const log = [];
@@ -30,6 +32,7 @@ globalThis.fetch = async (url, init = {}) => {
     const key = init.headers['x-goog-api-key'];
     log.push(`POST ${u.pathname}`);
     if (!key || u.href.includes(key)) throw new Error('the key belongs in the header, not in the URL');
+    if (MOCK_MISSING && u.pathname.includes(`/${MOCK_MISSING}:`)) return Response.json({ error: { message: 'not found' } }, { status: 404 });
     if (slow-- > 0) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     if (busy-- > 0) return new Response('busy', { status: 503 });
     const prompt = JSON.parse(init.body).contents[0].parts[0].text;

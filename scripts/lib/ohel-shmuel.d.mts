@@ -1,6 +1,7 @@
 export const SCHEMA_VERSION: number;
 export const SOURCE_URL: string;
 export const DEFAULT_MODEL: string;
+export const FALLBACK_MODELS: readonly string[];
 export const TZ: string;
 export const ROLES: readonly string[];
 export const DAYS: readonly string[];
@@ -38,9 +39,9 @@ export function hashUnchanged(source: Partial<PictureSource> | null | undefined,
 export const ALERT_AFTER_MS: number;
 export function hiccup(
   now: number,
-  state: { lastOk?: string; failedSince?: string } | null | undefined,
+  state: { lastOk?: string; alertedAt?: string } | null | undefined,
   publishedAt: string | undefined,
-): { quiet: boolean; hours: number };
+): { quiet: boolean; hours: number; alerted: boolean };
 export function buildPrompt(days: Days): string;
 export function buildGeminiRequest(imageBase64: string, days: Days, ultra?: boolean): any;
 export function parseGeminiResponse(res: unknown): any;

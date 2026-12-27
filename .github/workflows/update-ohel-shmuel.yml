@@ -23,18 +23,20 @@ on:
         default: false
 
 # Each run asks the shul's server whether its picture changed (a tiny request). A new upload is
-# compared without its clock; only a changed screen, or a new day, is read with Gemini Vision,
+# compared without its clock and without the red colour of the next minyan; only a changed screen, or
+# a new day, is read with Gemini Vision (other models step in when the first is overloaded),
 # translated, validated, and published if it says something new. Without the GEMINI_API_KEY secret
 # the run says so and stops, successfully.
 #
 # WHEN IT EMAILS. GitHub emails the owner when a run fails (red). The last good times stay live.
 #  - The shul's server or Gemini does not answer (down, busy, too slow): no email. The run is green
-#    with a "Skipped this time" warning, and the next one tries again. It fails only when no check
-#    has worked for 6 hours and this is not the first failure since then.
+#    with a "Skipped this time" warning, and the next one tries again. When no check has worked for
+#    24 hours one run fails, and as long as the outage lasts one more every 24 hours.
 #  - Anything that will not pass by itself (a bad reading, a refused key, a retired model): at once.
 #
-# The runs hand a small file on to each other in the Actions cache: when a check last worked, and an
-# upload that had nothing new, so that it is read once and not again on every run.
+# The runs hand a small file on to each other in the Actions cache: when a check last worked, when an
+# outage was last reported, an upload that had nothing new (so that it is read once and not again on
+# every run), and what the lists looked like when they were last read.
 
 permissions:
   contents: write # commit the new JSON to main
@@ -71,7 +73,8 @@ jobs:
         id: read
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }} # not set: the models named in scripts/lib/ohel-shmuel.mjs
+          GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS }}
         run: node scripts/update-ohel-shmuel.mjs --state .cache/ohel-shmuel-state.json ${{ inputs.force && '--force' || '' }}
 
       - name: Hand it on to the next run

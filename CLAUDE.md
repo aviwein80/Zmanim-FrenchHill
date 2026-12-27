@@ -64,7 +64,7 @@ Seeded from `aviwein80/Zmanim1` `main` (`41b3e9a`). The shul card / overlay / up
 | `polyfills.ts` | Must stay the first import of `main.ts` |
 | `sw/sw-template.js` | Service worker template; `vite.config.ts` injects the precache list (every `dist/` file, incl. `shuls/*.json`) + content hash at build, so a new shul JSON = a new SW = a new cache |
 | `scripts/lib/ohel-shmuel.mjs` | **Pure** updater logic (types in `.d.mts`): change detection, Gemini prompt / schema / answer, normalising, ids, English check (`sameTimes`), validator, stable formatting |
-| `scripts/lib/screen-fingerprint.mjs` | **Pure.** "Did the screen change, apart from its clock?" |
+| `scripts/lib/screen-fingerprint.mjs` | **Pure.** "Did the screen change, apart from its clock and the red of the next minyan?" |
 | `scripts/update-ohel-shmuel.mjs` | The updater itself (see "Automatic update") |
 
 Zmanim definitions (hebcal) follow **MyZmanim (Beit Shemesh)**: Alot 16.1° (`alotHaShachar`), Misheyakir 11.5°,
@@ -178,12 +178,22 @@ What a run does:
    reading is not remembered: the next run tries it again.
 2. Download; same `sha256`, or same **screen** on the same Israel day → stop. `scripts/lib/screen-fingerprint.mjs` decodes the JPEG
    (`jpeg-js`, pure JS, dev dependency) and hashes the pixels without the parts that move by themselves: clock, date, the
-   scrolling names, the "זמני היום" box. Everything else counts, also what we do not read. The red "next minyan" line in the
-   weekday list moves during the day, so by day most uploads still cost one Gemini call (≤ 12 a day, free tier).
-   A new day is always read again, because "today" then means another day.
+   scrolling names, the "זמני היום" and "אבות ובנים" boxes. Everything else counts, also what we do not read.
+   **The red line.** The next minyan is red instead of blue, and by day it moves with every upload; JPEG smears colour, so the line is
+   not pixel-exact in the other colour. So the two lists are compared colour-blind (`onlyColourMoved`): the green channel, where blue,
+   red and black ink are all dark, as ink / paper / in between per pixel; any pixel that is ink in one and paper in the other = changed.
+   Measured: the same line in blue and red 0 such pixels, two different digits at least 7. The map of the lists **as last read** is `look`
+   in the state file (28 KB, never in the published JSON) and counts only for the upload it belongs to; without it → a reading.
+   A new day is always read again, because "today" then means another day. So: one Gemini call a day, plus one per real change.
 3. Gemini Vision reads **and translates** (`generateContent`, `responseMimeType` JSON + `responseSchema`, plain `fetch`), key in a header.
    Google marks `responseSchema` as deprecated in favour of `generationConfig.responseFormat.text`; it still works, and
-   `buildGeminiRequest()` is the one place to change if it stops. 120 s per try, 4 tries (an overloaded Gemini hangs).
+   `buildGeminiRequest()` is the one place to change if it stops.
+   **Three models**, 2 tries of 60 s each: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3-flash-preview`. The first is overloaded for
+   hours in the Israeli daytime (503 at once, or no answer), and the overload wanders: on 27 Dec 2026 3.6-flash answered 4 of 4, five
+   minutes later 0 of 5 while the preview answered 2 of 2. The log says "Gemini called: yes, fallback", `extractedBy` names the reader.
+   Only "no answer" (408 / 429 / 5xx / timeout) leads to the next model, never a real error. Both fallbacks read two pictures with
+   known content with every time right, in 10-40 s (3.8-flash took 75-105 s that week, when it answered at all). `gemini-3.5-flash-lite` left out a line in
+   2 of 3, misread names and rooms, and still passed validation: do not use it.
    The rules for the English (shul words, names, rooms, no "today" / "tomorrow" because the board prints the date) are in
    `buildPrompt()`. `cleanEnglish()` drops a translation that is missing, has Hebrew letters in it, or names **other times than the
    Hebrew** (`sameTimes`): that never fails a run, the board shows the Hebrew. If it was published in English before (same Hebrew,
@@ -197,16 +207,15 @@ What a run does:
    publication reloads the board. The first reading of each day is published for its date.
    Anything else → **nothing written**, last good times stay live, and:
 - **Hiccup or outage** (`hiccup()`, `NoAnswer`). The shul's server or Gemini does not answer after all tries (no connection, timeout,
-  HTTP 408 / 429 / 5xx) → exit 0 with a "Skipped this time" warning on the run, no email. Exit 1 (GitHub emails the owner) only when no
-  check has worked for **6 h** *and* this is not the first failure since then: GitHub often starts nothing for that long (23 Dec: worked
-  12:58, next run 19:25 with Gemini busy), and one failure after a gap is no outage. Once it fails it fails on every run until a check
-  works. Past 30 h even a first failure fails, so a lost state file cannot hide an outage.
+  HTTP 408 / 429 / 5xx; for Gemini: every model) → exit 0 with a "Skipped this time" warning on the run, no email. When no check has
+  worked for **24 h**, one run exits 1 (GitHub emails the owner); while the outage lasts, one more every 24 h (`alertedAt`).
 - What does not pass by itself (bad reading, not a picture, refused key, retired model, other 4xx) → exit 1 at once.
 - The runs hand on `.cache/ohel-shmuel-state.json` (`--state`) in the **Actions cache**, saved by every run, failed ones too:
-  `{ lastOk, failedSince?, seen }`. A publication (`updatedAt`) counts as a successful check as well. Without `--state` (by hand)
+  `{ lastOk, alertedAt?, seen, look }`. A publication (`updatedAt`) counts as a successful check as well. Without `--state` (by hand)
   every failure is exit 1.
 - **Secret** `GEMINI_API_KEY` (Settings → Secrets and variables → Actions). Missing → "GEMINI_API_KEY not set — skipped",
-  the run succeeds. **Model**: `gemini-3.8-flash`, or the repository *variable* `GEMINI_MODEL`; a 404 names it.
+  the run succeeds. **Models**: `DEFAULT_MODEL` / `FALLBACK_MODELS` in `scripts/lib/ohel-shmuel.mjs`, or the repository *variables*
+  `GEMINI_MODEL` / `GEMINI_FALLBACK_MODELS` (with commas); a 404 names the one to change. A preview model can be retired at short notice.
 - Every run logs one line: UTC + Israel time, ETag, Last-Modified, picture changed, Gemini called, JSON changed, result.
 - If the shul really shortens a list by more than a third, or prints a Yom Tov screen in another layout, runs fail until
   someone looks: update the JSON (from the picture) or the limits by hand.
@@ -257,7 +266,7 @@ npm run verify:browser   # Playwright (global install), ~1 min, parts side by si
                          #    photo live / cached / offline / 30 s, missing + broken JSON
                          #  update = a second deploy reaches a running board; other boards' caches untouched
 ```
-Fixtures: `tests/fixtures/ohel-shmuel/` (two real pictures a day apart, the first one's extraction and expected JSON, a day with
+Fixtures: `tests/fixtures/ohel-shmuel/` (two real pictures a day apart and a third two hours later, where only the red line moved; the first one's extraction and expected JSON, a day with
 changes, an evening notice about tomorrow, a bad extraction). Tests never depend on the content of the live JSON, because the updater runs them before it publishes.
 
 ## Deploy

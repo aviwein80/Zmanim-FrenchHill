@@ -15,6 +15,12 @@
 export const SCHEMA_VERSION = 1;
 export const SOURCE_URL = 'https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg';
 export const DEFAULT_MODEL = 'gemini-3.8-flash';
+/**
+ * Asked in this order when DEFAULT_MODEL is overloaded. Google's overload wanders from model to model,
+ * so there are two. Compared on two pictures with known content on 27 Dec 2026: both had every time
+ * right (10-40 s). Not gemini-3.5-flash-lite: it left out a line, which no check here notices.
+ */
+export const FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3-flash-preview'];
 export const TZ = 'Asia/Jerusalem';
 
 export const SHUL = {
@@ -119,27 +125,23 @@ export function hashUnchanged(source, sha256) {
 // ---------------------------------------------------------------------------- hiccup or outage?
 
 const HOUR_MS = 3_600_000;
-/** Without a successful check for this long, a server that does not answer is worth an email. */
-export const ALERT_AFTER_MS = 6 * HOUR_MS;
-/** Something is published every day, so past this even a first failure is no hiccup (also when the run-to-run state got lost). */
-const ALWAYS_ALERT_MS = 30 * HOUR_MS;
+/** Without a successful check for this long, a server that does not answer is worth an email: one, and one more for every further day. */
+export const ALERT_AFTER_MS = 24 * HOUR_MS;
 
 /**
  * The shul's server or Gemini did not answer: pass over it quietly, or fail so that GitHub emails?
- * Quiet until there was no successful check for 6 hours. GitHub itself can start no run for longer
- * than that, so after such a gap the first failure is still quiet: only the next one shows that it
- * was not a hiccup.
  * @param {number} now
- * @param {{ lastOk?: string, failedSince?: string } | null | undefined} state what earlier runs handed on
+ * @param {{ lastOk?: string, alertedAt?: string } | null | undefined} state what earlier runs handed on
  * @param {string | undefined} publishedAt `updatedAt` of the published file: a success as well
- * @returns {{ quiet: boolean, hours: number }} hours since the last successful check
+ * @returns {{ quiet: boolean, hours: number, alerted: boolean }} hours since the last successful
+ *   check; whether this outage was reported before
  */
 export function hiccup(now, state, publishedAt) {
   const time = (/** @type {string | undefined} */ v) => Date.parse(v ?? '') || 0;
   const lastOk = Math.max(time(state?.lastOk), time(publishedAt));
-  const since = now - lastOk;
-  const failedBefore = time(state?.failedSince) > lastOk;
-  return { quiet: since < ALERT_AFTER_MS || (!failedBefore && since < ALWAYS_ALERT_MS), hours: since / HOUR_MS };
+  const alerted = time(state?.alertedAt) > lastOk;
+  const due = Math.max(lastOk, time(state?.alertedAt)) + ALERT_AFTER_MS;
+  return { quiet: now < due, hours: (now - lastOk) / HOUR_MS, alerted };
 }
 
 // ---------------------------------------------------------------------------- Gemini request
@@ -243,7 +245,7 @@ The screen has three parts to read:
 
 2. LEFT column, "זמני תפילות שבת" (Shabbat list).
    - header: the full header line. parsha: only the parsha name. candleLighting: כניסת השבת. tzeit: צאת השבת.
-   - entries, top to bottom: the "תפילת מנחה" printed under candle lighting = "erevMincha"; שחרית lines = "shacharit"; "מנחה גדולה" = "minchaGedola"; other מנחה lines = "mincha"; ערבית lines = "maariv"; any other timed activity (e.g. אבות ובנים) = "other".
+   - entries, top to bottom: the "תפילת מנחה" printed under candle lighting = "erevMincha"; שחרית lines = "shacharit"; "מנחה גדולה" = "minchaGedola"; other מנחה lines = "mincha"; ערבית lines = "maariv"; any other timed activity (e.g. אבות ובנים) = "other". "מנחה וס. שלישית" is short for סעודה שלישית: with ס.
    - Labels such as אשכנז, חב״ד, חסידי go in note, places such as בסוכה, במקלט, בהיכל go in room. If a line has both, fill both.
    - notes: the remaining lines (e.g. the סוף זמן ק״ש line, "שעה לאחר צאת השבת"), without emoji and exclamation marks. Two hearts after "נא שימו" stand for the word "לב", in that place: "נא שימו לב סוף זמן ק״ש גר״א: …".
 

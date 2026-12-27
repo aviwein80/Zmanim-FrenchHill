@@ -42,6 +42,7 @@ import {
   headersUnchanged,
   hiccup,
   israelDate,
+  keepAnnouncements,
   keepTranslations,
   nothingNew,
   parseGeminiResponse,
@@ -329,7 +330,7 @@ async function main() {
 
   run.gemini = 'yes';
   const { raw, model } = await askGemini(image, { pictureDate, panelSince }, key);
-  const file = keepTranslations(buildFile(raw, { source, now, extractedBy: model }), prev);
+  const file = keepTranslations(keepAnnouncements(buildFile(raw, { source, now, extractedBy: model }), prev, force), prev);
   const errors = validateFile(file, prev);
   if (errors.length) {
     console.error('Extraction as returned by Gemini:', JSON.stringify(raw));

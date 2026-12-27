@@ -506,6 +506,35 @@ export function buildFile(raw, { source, now, extractedBy }) {
   };
 }
 
+/** Position in the list of models: the first reads small print best. @param {string | undefined} model */
+const readerRank = (model) => {
+  const i = [DEFAULT_MODEL, ...FALLBACK_MODELS].indexOf(model ?? '');
+  return i < 0 ? 1 + FALLBACK_MODELS.length : i;
+};
+
+/**
+ * The announcements panel is pixel for pixel the published one (`source.panel`): what it says cannot
+ * have changed, so the published words stay, unless a better model has read them now. (27 Dec 2026: a
+ * fallback model read a name wrong that the first model had had right the evening before.) Only the
+ * day is taken from the new reading: a notice that names no day is for each new day it stays up.
+ * `source.panelBy` keeps the name of the model whose words they are.
+ * @param {any} file @param {any} prev
+ * @param {boolean} [again] --force asks for a new reading: only a better model's words stay
+ */
+export function keepAnnouncements(file, prev, again = false) {
+  const [was, is] = [prev?.announcements, file.announcements];
+  const by = prev?.source?.panelBy ?? prev?.extractedBy;
+  const better = readerRank(by) - readerRank(file.extractedBy);
+  if (!file.source.panel || file.source.panel !== prev?.source?.panel || (again ? better >= 0 : better > 0)) return file;
+  if (!Array.isArray(is) || is.length !== was?.length || !is.every((a, i) => a.kind === was[i].kind && a.time === was[i].time)) return file;
+  file.announcements = is.map((a, i) => {
+    const { effectiveDate: _, ...words } = was[i];
+    return { ...words, id: a.id, ...(a.effectiveDate ? { effectiveDate: a.effectiveDate } : {}) };
+  });
+  file.source.panelBy = by;
+  return file;
+}
+
 /** The Hebrew of one announcement and the day it is for: what its translation depends on. */
 const sameNotice = (/** @type {any} */ a, /** @type {any} */ b) =>
   ['he', 'time', 'room', 'effectiveDate'].every((k) => letters(k, a?.[k]) === letters(k, b?.[k]));

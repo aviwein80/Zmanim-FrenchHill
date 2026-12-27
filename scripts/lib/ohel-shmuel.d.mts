@@ -18,6 +18,8 @@ export interface PictureSource {
   /** Fingerprint of the announcements panel, and the Israel date it was first seen */
   panel?: string;
   panelSince?: string;
+  /** The model whose reading of the panel is published, when it is not `extractedBy` */
+  panelBy?: string;
   clockOnScreen?: string;
 }
 
@@ -49,6 +51,7 @@ export function cleanText(v: unknown): string;
 export function cleanTime(v: unknown): string;
 export function sameTimes(he: string, en: string, time?: string): boolean;
 export function cleanEnglish(v: unknown, he: string, max: number, time?: string): string;
+export function keepAnnouncements(file: any, prev: any, again?: boolean): any;
 export function keepTranslations(file: any, prev: any): any;
 export function entryId(list: 'weekday' | 'shabbat', role: string, time: string): string;
 export function buildFile(raw: unknown, meta: { source: PictureSource; now: Date; extractedBy: string }): any;

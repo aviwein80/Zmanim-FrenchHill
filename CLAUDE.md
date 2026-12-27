@@ -194,6 +194,8 @@ What a run does:
    Only "no answer" (408 / 429 / 5xx / timeout) leads to the next model, never a real error. Both fallbacks read two pictures with
    known content with every time right, in 10-40 s (3.8-flash took 75-105 s that week, when it answered at all). `gemini-3.5-flash-lite` left out a line in
    2 of 3, misread names and rooms, and still passed validation: do not use it.
+   A fallback can still misread a letter (27 Dec 2026: a name in a mazal tov). So while the announcements panel is pixel-identical
+   (`source.panel`), the published words stay unless a better model reads them (`keepAnnouncements`, `source.panelBy`).
    The rules for the English (shul words, names, rooms, no "today" / "tomorrow" because the board prints the date) are in
    `buildPrompt()`. `cleanEnglish()` drops a translation that is missing, has Hebrew letters in it, or names **other times than the
    Hebrew** (`sameTimes`): that never fails a run, the board shows the Hebrew. If it was published in English before (same Hebrew,

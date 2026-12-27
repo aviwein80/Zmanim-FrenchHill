@@ -23,6 +23,7 @@ import {
   hiccup,
   isDate,
   israelDate,
+  keepAnnouncements,
   keepTranslations,
   nothingNew,
   parseGeminiResponse,
@@ -324,6 +325,39 @@ describe('English next to the Hebrew', () => {
     expect(keepTranslations(without(), null).announcements[0]).not.toHaveProperty('en');
     const alert = (effectiveDate: string, en?: string) => ({ announcements: [{ id: 'a1', kind: 'alert', he: 'מחר אין מניין', effectiveDate, ...(en ? { en } : {}) }] });
     expect(keepTranslations(alert('2026-12-24'), alert('2026-12-23', 'No minyan on Wednesday')).announcements[0]).not.toHaveProperty('en');
+  });
+
+  it('the same panel, pixel for pixel: a weaker model does not overwrite what a better one read', () => {
+    const [best, second, third] = [DEFAULT_MODEL, ...FALLBACK_MODELS];
+    const read = (extractedBy: string, he: string, source = {}) => {
+      const f = expected();
+      Object.assign(f, { extractedBy, source: { ...f.source, panel: 'a'.repeat(64), ...source } });
+      f.announcements[5].he = he;
+      return f;
+    };
+    const RIGHT = 'מזל טוב למשפחת ר׳ צבי קראם';
+    const WRONG = 'מזל טוב למשפחת ר׳ צבי קראס';
+    const name = (f: any) => f.announcements[5].he;
+    const kept = keepAnnouncements(read(third, WRONG), read(best, RIGHT));
+    expect([name(kept), kept.source.panelBy, kept.extractedBy]).toEqual([RIGHT, best, third]);
+    expect(validateFile(kept)).toEqual([]);
+    // The day after, read by the second model: still the first one's words.
+    expect(name(keepAnnouncements(read(second, WRONG), kept))).toBe(RIGHT);
+    // A better model corrects a weaker one; the same model does not change its mind, except with --force.
+    expect(name(keepAnnouncements(read(best, RIGHT), read(third, WRONG)))).toBe(RIGHT);
+    expect(name(keepAnnouncements(read(best, WRONG), read(best, RIGHT)))).toBe(RIGHT);
+    expect(name(keepAnnouncements(read(best, 'חדש'), read(best, RIGHT), true))).toBe('חדש');
+    expect(name(keepAnnouncements(read(third, WRONG), read(best, RIGHT), true))).toBe(RIGHT);
+    // Another panel, or one that was taken apart differently: the new reading.
+    expect(name(keepAnnouncements(read(third, 'חדש', { panel: 'b'.repeat(64) }), read(best, RIGHT)))).toBe('חדש');
+    const split = read(third, 'חדש');
+    split.announcements.pop();
+    expect(keepAnnouncements(split, read(best, RIGHT)).announcements).toHaveLength(5);
+  });
+
+  it('…but the day comes from the new reading: a notice that names none is for each day it stays up', () => {
+    const alert = (day: string) => ({ extractedBy: DEFAULT_MODEL, source: { panel: 'a' }, announcements: [{ id: 'a1', kind: 'alert', he: 'אין מניין', en: 'No minyan', effectiveDate: day }] });
+    expect(keepAnnouncements(alert('2026-12-24'), alert('2026-12-23')).announcements[0]).toEqual({ id: 'a1', kind: 'alert', he: 'אין מניין', en: 'No minyan', effectiveDate: '2026-12-24' });
   });
 
   it('another wording of the same Hebrew is no news; the first translation is', () => {

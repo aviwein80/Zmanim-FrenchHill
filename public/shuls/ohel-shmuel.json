@@ -5,9 +5,9 @@
   "hebrewName": "אהל שמואל",
   "city": "French Hill, Jerusalem",
   "sourceUrl": "https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg",
-  "source": { "etag": "\"7f5881cc4c98dd1:0\"", "lastModified": "2026-12-30T10:59:10Z", "sha256": "2af5db953d0baecfacacfd51fa152117f6cb160e7742f3c4ddbe4f1f3ae727fa", "screen": "0b7b25aae3b8f71be6561adc7e51da7430b0a77be75e0e5451b16ffdc9ff792a", "panel": "20bebfb268bed5338476d7fa1ac31110c86970827f85b79658d588712dcc2be0", "panelSince": "2026-12-30", "clockOnScreen": "12:59:07", "listsBy": "gemini-3-flash-preview" },
-  "updatedAt": "2026-12-30T11:50:22Z",
-  "extractedBy": "gemini-3-flash-preview",
+  "source": { "etag": "\"3626f1268f98dd1:0\"", "lastModified": "2026-12-30T18:54:09Z", "sha256": "f90087cbff44702dd8b7ec09e97111f590070109c567c28ed8554833be6c0c64", "screen": "d200a12e133e291272e100f78b536cd80dabe5c07ab96ff01f43785af71f0920", "panel": "aeafa78b34c315f6ac12ef46ea294e80f8c655626f6c980b042610c7d7eeb87e", "panelSince": "2026-12-30", "clockOnScreen": "20:54:04" },
+  "updatedAt": "2026-12-30T19:28:33Z",
+  "extractedBy": "gemini-3.6-flash",
   "location": { "lat": 31.805, "lon": 35.24, "tzid": "Asia/Jerusalem", "il": true },
   "weekday": [
     { "id": "wd-shacharit-0612", "role": "shacharit", "time": "06:12", "he": "מניין ראשון ״נץ הנראה״", "room": "בסוכה", "days": "daily" },
@@ -62,14 +62,15 @@
     ]
   },
   "announcements": [
-    { "id": "a1", "kind": "shiur", "he": "הדף היומי עם המרא דאתרא הרב", "en": "Daf Yomi Shiur with the Rav", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
-    { "id": "a2", "kind": "shiur", "he": "שיעור מסכת בבא-בתרא עם מורינו הרב אוריאל שלנגר", "en": "Masechet Bava Batra Shiur with Rav Uriel Schlanger", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
-    { "id": "a3", "kind": "shiur", "he": "שיעור מסכת פסחים עם מורינו הרב אוריאל שלנגר", "en": "Masechet Pesachim Shiur with Rav Uriel Schlanger", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
-    { "id": "a4", "kind": "shiur", "he": "שיעור מסכת פסחים עם מורינו הרב אוריאל שלנגר בימי ראשון", "en": "Masechet Pesachim Shiur with Rav Uriel Schlanger on Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
-    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ נתן שטיצר, להולדת הבן ני״ו", "en": "Mazal Tov to R' Natan Stitzer and family on the birth of a son" },
-    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ צבי קראם, להולדת הבן ני״ו", "en": "Mazal Tov to R' Tzvi Kram and family on the birth of a son" },
-    { "id": "a7", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אריה ליפקה, להולדת הבת ני״ו", "en": "Mazal Tov to R' Aryeh Lipka and family on the birth of a daughter" },
-    { "id": "a8", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת היי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" }
+    { "id": "a1", "kind": "shiur", "he": "המרא דאתרא הרב. הדף היומי", "en": "Daf Yomi with the Rav", "time": "09:30", "room": "במקלט", "roomEn": "Miklat" },
+    { "id": "a2", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת בבא-בתרא", "en": "Masechet Bava Batra with Rav Uriel Schlanger", "time": "09:30", "room": "בסוכה", "roomEn": "Sukkah" },
+    { "id": "a3", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים", "en": "Masechet Pesachim with Rav Uriel Schlanger", "time": "21:00", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a4", "kind": "shiur", "he": "מורינו הרב אוריאל שלנגר, מסכת פסחים ובימי ראשון", "en": "Masechet Pesachim with Rav Uriel Schlanger on Sundays", "time": "21:30", "room": "בהיכל", "roomEn": "Heichal" },
+    { "id": "a5", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ פנחס עמנואל, להולדת הבת ני״ו", "en": "Mazal Tov to R' Pinchas Emanuel and family on the birth of a daughter" },
+    { "id": "a6", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ נתן שטיצר, להולדת הבן ני״ו", "en": "Mazal Tov to R' Natan Stitzer and family on the birth of a son" },
+    { "id": "a7", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ צבי קראם, להולדת הבן ני״ו", "en": "Mazal Tov to R' Tzvi Kram and family on the birth of a son" },
+    { "id": "a8", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אריה ליפקא, להולדת הבת ני״ו", "en": "Mazal Tov to R' Aryeh Lipka and family on the birth of a daughter" },
+    { "id": "a9", "kind": "mazalTov", "he": "מזל טוב למשפחת ר׳ אברהם הירש, לאירוסי הבת הי״ו", "en": "Mazal Tov to R' Avraham Hirsch and family on the engagement of their daughter" }
   ],
   "overrides": []
 }

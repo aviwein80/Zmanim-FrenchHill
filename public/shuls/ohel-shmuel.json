@@ -5,8 +5,8 @@
   "hebrewName": "אהל שמואל",
   "city": "French Hill, Jerusalem",
   "sourceUrl": "https://smart-bell.net/BZS_2020/1732/GeneralData/Remote_Screens/0.jpg",
-  "source": { "etag": "\"3626f1268f98dd1:0\"", "lastModified": "2026-12-30T18:54:09Z", "sha256": "f90087cbff44702dd8b7ec09e97111f590070109c567c28ed8554833be6c0c64", "screen": "d200a12e133e291272e100f78b536cd80dabe5c07ab96ff01f43785af71f0920", "panel": "aeafa78b34c315f6ac12ef46ea294e80f8c655626f6c980b042610c7d7eeb87e", "panelSince": "2026-12-30", "clockOnScreen": "20:54:04" },
-  "updatedAt": "2026-12-30T19:28:33Z",
+  "source": { "etag": "\"2d4c9bacb098dd1:0\"", "lastModified": "2026-12-30T22:54:06Z", "sha256": "e624e7683042f5f24ffc14d8e168aa53bae9a991927fe08ef14e692f085c0bab", "screen": "eb921f9075482d6ceb86d5b8d90d174098ee55d6f1476556cb0b261013d11087", "panel": "aeafa78b34c315f6ac12ef46ea294e80f8c655626f6c980b042610c7d7eeb87e", "panelSince": "2026-12-30", "clockOnScreen": "0:54:04", "listsBy": "gemini-3.6-flash", "panelBy": "gemini-3.6-flash" },
+  "updatedAt": "2026-12-31T00:40:16Z",
   "extractedBy": "gemini-3.6-flash",
   "location": { "lat": 31.805, "lon": 35.24, "tzid": "Asia/Jerusalem", "il": true },
   "weekday": [
